@@ -232,5 +232,8 @@
   "help.step": "{index}.  {text}",
   "compression.default": "no (default)",
   "logs.session_created": "[app] Session: {path}",
-  "compat.override_note": "{override}={value} ({label})"
+  "compat.override_note": "{override}={value} ({label})",
+  "logs.session_unknown_profile": "-> Session '{p0}' is running outside the app, but that profile is not in the list, so the app did not attach to it.",
+  "tray.external_title": "External connection detected",
+  "tray.external_body": "Session '{p0}' was started outside the app. The app is now tracking it."
 }

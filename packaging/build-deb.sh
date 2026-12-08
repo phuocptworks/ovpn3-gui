@@ -213,7 +213,7 @@ Description: ovpn3 GUI - giao dien cho openvpn3 tren Linux
   * Ho tro xac thuc bo sung (OTP / dynamic challenge)
   * Icon tray doi mau theo trang thai ket noi
   * Xoa profile da import, co xac nhan truoc
-  * Tu nhan dien session VPN dang chay khi mo app
+  * Tu nhan session VPN dang chay khi mo app hoac khi bat tu terminal
   * Tu dong tuong thich profile cu (nen comp-lzo; ha bao mat chi khi nguoi dung cho phep)
  .
  https://github.com/phuocptworks/ovpn3-gui

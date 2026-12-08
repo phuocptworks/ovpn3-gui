@@ -521,6 +521,23 @@ class OpenVPN3Wrapper:
         return sessions
 
     @staticmethod
+    def pick_external_session(entries, known_profiles, preferred=""):
+        """
+        Chọn session đã kết nối mà app nên gắn vào (ví dụ session bật từ
+        terminal). Chỉ nhận profile có trong danh sách của app; ưu tiên
+        profile đang chọn. Không gọi D-Bus nên test được độc lập.
+        """
+        known = set(known_profiles or ())
+        candidates = [
+            e for e in entries or ()
+            if e.get("connected") and e.get("config_name") in known
+        ]
+        for entry in candidates:
+            if entry["config_name"] == preferred:
+                return entry
+        return candidates[0] if candidates else None
+
+    @staticmethod
     def find_session(config_name):
         """Session của đúng profile này, hoặc None."""
         if not config_name:

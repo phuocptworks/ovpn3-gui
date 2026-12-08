@@ -232,5 +232,8 @@
   "help.step": "{index}.  {text}",
   "compression.default": "no (mặc định)",
   "logs.session_created": "[app] Session: {path}",
-  "compat.override_note": "{override}={value} ({label})"
+  "compat.override_note": "{override}={value} ({label})",
+  "logs.session_unknown_profile": "-> Có session '{p0}' chạy ngoài app nhưng profile này không có trong danh sách, nên app không gắn vào.",
+  "tray.external_title": "Đã nhận kết nối từ bên ngoài",
+  "tray.external_body": "Session '{p0}' được bật ngoài app. App đang theo dõi nó."
 }

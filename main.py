@@ -109,7 +109,7 @@ APP_NAME = "ovpn3 GUI"
 
 # Nguồn sự thật duy nhất cho số phiên bản. packaging/build-deb.sh đọc
 # chính dòng này để đặt Version trong file .deb, khỏi lệch hai chỗ.
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 
 # Phải khớp tên file .desktop (openvpn3-gui.desktop) để GNOME nhận đúng icon
 # trên dock/taskbar. Qt dùng giá trị này làm WM_CLASS instance.
@@ -137,6 +137,7 @@ TRAY_DOT_BY_STATE = {
 TRAY_ICON_SIZES = (16, 22, 24, 32, 48)
 
 ACTIVE_STATES = ("CONNECTING", "CHALLENGE", "CONNECTED")
+SESSION_WATCH_MS = 4000
 
 
 def activate_running_instance():
@@ -179,6 +180,7 @@ class SignalBridge(QObject):
     device_signal = Signal(int, str)                    # token, device_name
     challenge_signal = Signal(int, str, bool, object, object)
     compat_signal = Signal(int, object, bool)           # token, items, weakens
+    sessions_signal = Signal(int, object)               # token lúc poll, entries
 
 
 class MainWindow(QMainWindow):
@@ -231,6 +233,7 @@ class MainWindow(QMainWindow):
         self.signals.device_signal.connect(self.on_device_ready)
         self.signals.challenge_signal.connect(self.on_challenge_requested)
         self.signals.compat_signal.connect(self.on_compat_applied)
+        self.signals.sessions_signal.connect(self._on_sessions_polled)
 
         # Timer chỉ chạy đồng hồ và nhãn "x giây trước" — không gọi D-Bus
         self.tick_timer = QTimer(self)
@@ -243,6 +246,15 @@ class MainWindow(QMainWindow):
         self._load_profiles()
         self._warn_if_no_keyring()
         self._adopt_existing_session()
+
+        # Phát hiện session bật từ ngoài app (terminal, script) khi app đang
+        # rảnh. D-Bus chạy trong thread riêng để không chặn UI.
+        self._session_poll_busy = False
+        self._reported_unknown_sessions = set()
+        self.session_watch_timer = QTimer(self)
+        self.session_watch_timer.setInterval(SESSION_WATCH_MS)
+        self.session_watch_timer.timeout.connect(self._poll_external_sessions)
+        self.session_watch_timer.start()
 
         # Không để focus rơi vào ô nhập text: cửa sổ mới mở hay giành focus,
         # và một phím Enter vô tình không được phép tác động tới kết nối.
@@ -1515,6 +1527,70 @@ class MainWindow(QMainWindow):
             )
             return
 
+        self._adopt_session(entry)
+
+    def _is_busy(self):
+        if self.state in ACTIVE_STATES:
+            return True
+        return any(
+            w is not None and w.is_alive()
+            for w in (self.worker, self.monitor, self.disconn_worker)
+        )
+
+    def _poll_external_sessions(self):
+        if self._session_poll_busy or self._is_busy():
+            return
+        self._session_poll_busy = True
+        token = self.active_session_token
+
+        def run():
+            try:
+                entries = OpenVPN3Wrapper.list_sessions()
+            except Exception:
+                entries = []
+            self.signals.sessions_signal.emit(token, entries)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _on_sessions_polled(self, token, entries):
+        self._session_poll_busy = False
+        # Người dùng vừa bấm kết nối/ngắt trong lúc poll: kết quả đã cũ.
+        if token != self.active_session_token or self._is_busy():
+            return
+
+        known = [
+            self.profile_combo.itemText(i)
+            for i in range(self.profile_combo.count())
+        ]
+        for e in entries:
+            name = e.get("config_name", "")
+            if (e.get("connected") and name not in known
+                    and e["path"] not in self._reported_unknown_sessions):
+                self._reported_unknown_sessions.add(e["path"])
+                self.append_log(0, tr('logs.session_unknown_profile', p0=name))
+
+        entry = OpenVPN3Wrapper.pick_external_session(
+            entries, known, self._current_profile()
+        )
+        if not entry:
+            return
+
+        index = self.profile_combo.findText(entry["config_name"])
+        if index >= 0 and index != self.profile_combo.currentIndex():
+            self.profile_combo.setCurrentIndex(index)
+
+        self._adopt_session(entry)
+        try:
+            self.tray.showMessage(
+                tr('tray.external_title'),
+                tr('tray.external_body', p0=entry["config_name"]),
+                TRAY_MSG_INFO, 5000,
+            )
+        except Exception:
+            pass
+
+    def _adopt_session(self, entry):
+        profile = entry["config_name"]
         self.active_session_token += 1
         token = self.active_session_token
         self._connected_profile = profile

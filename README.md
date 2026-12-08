@@ -8,6 +8,8 @@ A small Linux desktop client for **openvpn3-client**, built with Qt 6. Import
 `.ovpn` profiles, connect with username/password or certificates, answer OTP
 challenges, view live traffic, and keep the VPN in the system tray. The app uses
 the OpenVPN 3 D-Bus API for sessions and the CLI for some profile operations.
+While idle, the app also attaches to a session started outside it, for
+example with `openvpn3 session-start`, if that profile is in its list.
 
 The interface supports English and Vietnamese. This project is **not affiliated
 with OpenVPN Inc.** OpenVPN is a trademark of OpenVPN Inc.
@@ -25,7 +27,7 @@ Download the `.deb` from [GitHub Releases](https://github.com/phuocptworks/ovpn3
 then install it from the download directory:
 
 ```bash
-sudo apt install ./openvpn3-gui_1.0.0_all.deb
+sudo apt install ./openvpn3-gui_1.1.0_all.deb
 ```
 
 Open **ovpn3 GUI** from Activities, or run `openvpn3-gui`. The application runs
@@ -150,7 +152,7 @@ automatically discovered. Reopen the app to adopt the selected profile's session
 
 ```bash
 ./packaging/build-deb.sh
-dpkg-deb -c dist/openvpn3-gui_1.0.0_all.deb
+dpkg-deb -c dist/openvpn3-gui_1.1.0_all.deb
 ```
 
 The package includes `i18n.py`, `textutil.py`, and both JSON translation catalogs.

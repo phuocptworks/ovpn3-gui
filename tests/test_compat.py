@@ -165,5 +165,31 @@ class CompatTests(unittest.TestCase):
         callback.assert_not_called()
 
 
+def _entry(name, connected=True, path=None):
+    return {"config_name": name, "connected": connected,
+            "path": path or f"/net/openvpn/v3/sessions/{name}"}
+
+
+class PickExternalSessionTests(unittest.TestCase):
+    pick = staticmethod(wrapper.OpenVPN3Wrapper.pick_external_session)
+
+    def test_no_entries(self):
+        self.assertIsNone(self.pick([], ["a"], "a"))
+
+    def test_skips_not_connected(self):
+        self.assertIsNone(self.pick([_entry("a", connected=False)], ["a"], "a"))
+
+    def test_skips_unknown_profile(self):
+        self.assertIsNone(self.pick([_entry("/tmp/x.ovpn")], ["a"], "a"))
+
+    def test_prefers_selected_profile(self):
+        entries = [_entry("a"), _entry("b")]
+        self.assertEqual(self.pick(entries, ["a", "b"], "b")["config_name"], "b")
+
+    def test_falls_back_to_first_known(self):
+        entries = [_entry("x"), _entry("b"), _entry("a")]
+        self.assertEqual(self.pick(entries, ["a", "b"], "c")["config_name"], "b")
+
+
 if __name__ == "__main__":
     unittest.main()

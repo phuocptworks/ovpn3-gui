@@ -8,6 +8,8 @@
 import profile `.ovpn`, đăng nhập bằng tài khoản hoặc chứng chỉ, nhập OTP,
 xem lưu lượng trực tiếp và giữ VPN trong system tray. App quản lý session qua
 D-Bus API của OpenVPN 3 và dùng CLI cho một số thao tác profile.
+Khi đang rảnh, app tự gắn vào session bật từ bên ngoài (ví dụ
+`openvpn3 session-start`) nếu profile đó có trong danh sách của app.
 
 Giao diện hỗ trợ tiếng Anh và tiếng Việt. Dự án **không liên kết với OpenVPN Inc.**
 OpenVPN là nhãn hiệu của OpenVPN Inc.
@@ -25,7 +27,7 @@ từ [GitHub Releases](https://github.com/phuocptworks/ovpn3-gui/releases), rồ
 chạy trong thư mục chứa file:
 
 ```bash
-sudo apt install ./openvpn3-gui_1.0.0_all.deb
+sudo apt install ./openvpn3-gui_1.1.0_all.deb
 ```
 
 Mở **ovpn3 GUI** trong Activities hoặc chạy `openvpn3-gui`. App chạy bằng tài
