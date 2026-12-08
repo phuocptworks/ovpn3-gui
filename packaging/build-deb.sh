@@ -46,8 +46,13 @@ mkdir -p "$APP_ROOT" "$DIST_DIR" \
 # --- Mã nguồn ----------------------------------------------------------------
 
 for f in main.py qt_compat.py config_store.py secret_store.py \
-         openvpn_wrapper.py ui_widgets.py; do
+         openvpn_wrapper.py ui_widgets.py i18n.py textutil.py; do
     install -m 644 "$SRC_DIR/$f" "$APP_ROOT/$f"
+done
+
+mkdir -p "$APP_ROOT/i18n"
+for lang in en vi; do
+    install -m 644 "$SRC_DIR/i18n/$lang.json" "$APP_ROOT/i18n/$lang.json"
 done
 
 # --- Assets ------------------------------------------------------------------

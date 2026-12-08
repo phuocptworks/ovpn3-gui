@@ -8,13 +8,15 @@ Thay đổi so với bản cũ:
   - File config được chmod 0600.
 """
 
+from i18n import tr
+
 import json
 import os
 import stat
 
 from secret_store import SecretStore
 
-CONFIG_DIR = os.path.expanduser("~/.config/openvpn3-gui")
+CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "openvpn3-gui")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
 
 DEFAULT_DATA = {
@@ -45,7 +47,7 @@ class ConfigStore:
             with open(CONFIG_FILE, "r", encoding="utf-8") as fh:
                 data = json.load(fh)
         except Exception as exc:
-            print(f"[config_store] Không đọc được config: {exc}")
+            print(tr('config.read_failed', p0=exc))
             return dict(DEFAULT_DATA, profiles={})
 
         if not isinstance(data, dict):
@@ -64,7 +66,7 @@ class ConfigStore:
             os.chmod(tmp_path, stat.S_IRUSR | stat.S_IWUSR)  # 0600
             os.replace(tmp_path, CONFIG_FILE)
         except Exception as exc:
-            print(f"[config_store] Không ghi được config: {exc}")
+            print(tr('config.write_failed', p0=exc))
 
     # --- Migrate mật khẩu plaintext của bản cũ --------------------------------
 

@@ -1,0 +1,45 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check APP_VERSION matches tag
+        run: |
+          python3 - <<'PY'
+          import ast
+          import os
+          from pathlib import Path
+
+          module = ast.parse(Path("main.py").read_text(encoding="utf-8"))
+          versions = [
+              ast.literal_eval(node.value)
+              for node in module.body
+              if isinstance(node, ast.Assign)
+              and any(isinstance(target, ast.Name) and target.id == "APP_VERSION" for target in node.targets)
+          ]
+          expected = os.environ["GITHUB_REF_NAME"][1:]
+          if versions != [expected]:
+              raise SystemExit(f"APP_VERSION={versions!r} does not match tag {expected!r}")
+          PY
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg desktop-file-utils python3-dbus python3-gi python3-pyqt6 python3-pyqt6.qtsvg python3-keyring
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Build Debian package
+        run: ./packaging/build-deb.sh
+      - name: Create GitHub Release with the .deb
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.deb --generate-notes

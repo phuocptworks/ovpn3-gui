@@ -2,12 +2,20 @@
 openvpn3-gui — client OpenVPN 3 cho Linux (Qt Widgets).
 """
 
+from pathlib import Path
+
+import json
 import os
 import sys
 import threading
 import time
 
 app_dir = os.path.dirname(os.path.abspath(__file__))
+if app_dir not in sys.path:
+    sys.path.insert(0, app_dir)
+
+from i18n import tr, set_language, get_language, available_languages
+from textutil import mask_usernames
 
 
 def _ensure_lib_path():
@@ -37,7 +45,7 @@ def _ensure_lib_path():
     try:
         os.execv(sys.executable, [sys.executable] + sys.argv)
     except Exception as exc:
-        print(f"[main] Không exec lại được, chạy tiếp không có lib/: {exc}")
+        print(tr('startup.reexec_failed', p0=exc))
 
 
 def _prefer_native_dialogs():
@@ -53,7 +61,7 @@ def _prefer_native_dialogs():
     Không set nếu người dùng đã tự chỉ định, và không set trên KDE (ở đó
     platformtheme kde/qt6ct mới là đúng).
     """
-    if os.environ.get("QT_QPA_PLATFORMTHEME"):
+    if os.environ.get("QT_QPA_PLATFORMTHEME") or os.environ.get("QT_QPA_PLATFORM") in ("offscreen", "minimal"):
         return
 
     desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
@@ -83,7 +91,7 @@ from qt_compat import (  # noqa: E402
     TRAY_MSG_INFO, TRAY_MSG_WARN,
 )
 
-from config_store import ConfigStore  # noqa: E402
+from config_store import ConfigStore, CONFIG_FILE  # noqa: E402
 from openvpn_wrapper import (  # noqa: E402
     OpenVPN3Wrapper, VPNConnectWorker, VPNDisconnectWorker, VPNMonitorWorker,
 )
@@ -246,8 +254,7 @@ class MainWindow(QMainWindow):
         self._ipc_server = QLocalServer(self)
         self._ipc_server.newConnection.connect(self._on_ipc_request)
         if not self._ipc_server.listen(SINGLE_INSTANCE_KEY):
-            print(f"[main] Không mở được socket single-instance: "
-                  f"{self._ipc_server.errorString()}")
+            print(tr('startup.socket_failed', p0=self._ipc_server.errorString()))
 
     def _on_ipc_request(self):
         conn = self._ipc_server.nextPendingConnection()
@@ -403,11 +410,11 @@ class MainWindow(QMainWindow):
         header_layout.setContentsMargins(0, 0, 0, 0)
 
         self.menu_btn = HeaderButton(text="≡", icon_path=asset("menu.svg"))
-        self.menu_btn.setToolTip("Menu")
+        self.menu_btn.setToolTip(tr("menu.title"))
         self.menu_btn.clicked.connect(self._show_main_menu)
 
         self.help_btn = HeaderButton(text="?", icon_path=asset("help.svg"))
-        self.help_btn.setToolTip("Trợ giúp")
+        self.help_btn.setToolTip(tr('help.title'))
         self.help_btn.clicked.connect(self._show_help)
 
         header_layout.addWidget(self.menu_btn)
@@ -433,13 +440,13 @@ class MainWindow(QMainWindow):
         status_block.setSpacing(2)
         status_block.setContentsMargins(0, 0, 0, 0)
 
-        self.status_title = QLabel("Disconnected")
+        self.status_title = QLabel(tr("status.disconnected"))
         self.status_title.setAlignment(ALIGN_CENTER)
         self.status_title.setStyleSheet(
             f"font-size: 18px; font-weight: bold; color: {COLOR_TEXT_MUTED};"
         )
 
-        self.uptime_label = QLabel("Sẵn sàng kết nối")
+        self.uptime_label = QLabel(tr('status.ready'))
         self.uptime_label.setAlignment(ALIGN_CENTER)
         self.uptime_label.setWordWrap(True)
         self.uptime_label.setStyleSheet(
@@ -471,7 +478,7 @@ class MainWindow(QMainWindow):
         )
         self.prof_name_lbl.setMinimumHeight(22)
 
-        self.prof_host_lbl = QLabel("Chưa có profile")
+        self.prof_host_lbl = QLabel(tr('profile.none'))
         self.prof_host_lbl.setStyleSheet(
             f"font-size: 12px; color: {COLOR_TEXT_MUTED};"
         )
@@ -497,7 +504,7 @@ class MainWindow(QMainWindow):
         prof_header.addLayout(prof_text, 1)
         card_layout.addLayout(prof_header)
 
-        self.action_btn = QPushButton("Connect")
+        self.action_btn = QPushButton(tr("button.connect"))
         self.action_btn.setObjectName("MainActionBtn")
         self.action_btn.setMinimumHeight(46)
         self.action_btn.setCursor(CURSOR_HAND)
@@ -525,7 +532,7 @@ class MainWindow(QMainWindow):
             "font-size: 12px; color: #FCA5A5; font-weight: 500;"
         )
 
-        self.view_log_link = QPushButton("Xem log")
+        self.view_log_link = QPushButton(tr("logs.view"))
         self.view_log_link.setCursor(CURSOR_HAND)
         self.view_log_link.setStyleSheet(
             f"background: transparent; border: none; padding: 2px 6px;"
@@ -558,7 +565,7 @@ class MainWindow(QMainWindow):
             dl_icon.setText("↓")
             dl_icon.setStyleSheet(f"color: {COLOR_GREEN}; font-weight: bold;")
 
-        self.dl_speed_lbl = QLabel("0 B/s")
+        self.dl_speed_lbl = QLabel(tr("traffic.rate_bytes", value=0))
         self.dl_speed_lbl.setStyleSheet(
             f"font-size: 13px; color: {COLOR_GREEN}; font-weight: bold;"
         )
@@ -571,7 +578,7 @@ class MainWindow(QMainWindow):
             ul_icon.setText("↑")
             ul_icon.setStyleSheet(f"color: {COLOR_ORANGE}; font-weight: bold;")
 
-        self.ul_speed_lbl = QLabel("0 B/s")
+        self.ul_speed_lbl = QLabel(tr("traffic.rate_bytes", value=0))
         self.ul_speed_lbl.setStyleSheet(
             f"font-size: 13px; color: {COLOR_ORANGE}; font-weight: bold;"
         )
@@ -617,7 +624,7 @@ class MainWindow(QMainWindow):
         drawer_layout.setSpacing(8)
 
         p_row = QHBoxLayout()
-        p_lbl = QLabel("Profile:")
+        p_lbl = QLabel(tr("profile.label"))
         p_lbl.setStyleSheet(
             f"font-size: 13px; font-weight: bold; color: {COLOR_TEXT_MUTED};"
         )
@@ -625,7 +632,7 @@ class MainWindow(QMainWindow):
         self.profile_combo.setFixedHeight(38)
         self.profile_combo.currentIndexChanged.connect(self._on_profile_changed)
 
-        self.import_btn = QPushButton("+ Import")
+        self.import_btn = QPushButton(tr("profile.import_button"))
         self.import_btn.setFixedHeight(38)
         self.import_btn.setCursor(CURSOR_HAND)
         self.import_btn.setStyleSheet(f"""
@@ -656,14 +663,14 @@ class MainWindow(QMainWindow):
 
         self.user_input = QLineEdit()
         self.user_input.setFixedHeight(38)
-        self.user_input.setPlaceholderText("Username")
+        self.user_input.setPlaceholderText(tr("credentials.username"))
         self.user_input.textChanged.connect(self._clear_validation_error)
 
         pass_row = QHBoxLayout()
         pass_row.setSpacing(8)
         self.pass_input = QLineEdit()
         self.pass_input.setFixedHeight(38)
-        self.pass_input.setPlaceholderText("Password")
+        self.pass_input.setPlaceholderText(tr("credentials.password"))
         self.pass_input.setEchoMode(ECHO_PASSWORD)
         self.pass_input.textChanged.connect(self._clear_validation_error)
         # KHÔNG nối vào _on_action_btn_clicked: Enter chỉ để kết nối, không ngắt.
@@ -672,7 +679,7 @@ class MainWindow(QMainWindow):
         self.eye_btn = QPushButton()
         self.eye_btn.setFixedSize(38, 38)
         self.eye_btn.setCursor(CURSOR_HAND)
-        self.eye_btn.setToolTip("Hiện / ẩn mật khẩu")
+        self.eye_btn.setToolTip(tr('credentials.toggle_password'))
         self.eye_btn.clicked.connect(self._toggle_password_visibility)
         self._refresh_eye_icon()
 
@@ -686,7 +693,7 @@ class MainWindow(QMainWindow):
         )
         self.error_msg_lbl.setVisible(False)
 
-        self.remember_cb = QCheckBox("Lưu Username và Password")
+        self.remember_cb = QCheckBox(tr('credentials.remember'))
         self.remember_cb.setChecked(True)
 
         cred_form_layout.addWidget(self.user_input)
@@ -700,9 +707,9 @@ class MainWindow(QMainWindow):
         cert_layout = QHBoxLayout(self.cert_only_widget)
         cert_layout.setContentsMargins(2, 2, 2, 2)
         cert_layout.setSpacing(8)
-        cert_lbl = QLabel("Xác thực bằng chứng chỉ (không cần mật khẩu)")
+        cert_lbl = QLabel(tr('credentials.cert_only'))
         cert_lbl.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED};")
-        self.manual_cred_btn = QPushButton("Nhập tài khoản")
+        self.manual_cred_btn = QPushButton(tr('credentials.enter'))
         self.manual_cred_btn.setCursor(CURSOR_HAND)
         self.manual_cred_btn.setStyleSheet(
             f"background: transparent; border: none; padding: 2px 4px;"
@@ -724,7 +731,7 @@ class MainWindow(QMainWindow):
             f"font-size: 12px; color: {COLOR_TEXT_MUTED};"
         )
         self.cred_lock_badge = self._make_badge(
-            "Đã khoá khi kết nối", COLOR_CARD_ALT, COLOR_TEXT_DIM
+            tr('credentials.locked'), COLOR_CARD_ALT, COLOR_TEXT_DIM
         )
         self.cred_lock_badge.setVisible(True)
         sum_layout.addWidget(self.cred_summary_lbl, 1)
@@ -737,9 +744,9 @@ class MainWindow(QMainWindow):
         # --- Log ---
         log_header = QHBoxLayout()
         log_header.setSpacing(6)
-        self.log_toggle_btn = QPushButton("CONNECTION LOGS  ▾")
+        self.log_toggle_btn = QPushButton(tr("logs.heading", arrow="▾"))
         self.log_toggle_btn.setCursor(CURSOR_HAND)
-        self.log_toggle_btn.setToolTip("Thu gọn / mở rộng nhật ký")
+        self.log_toggle_btn.setToolTip(tr('logs.toggle'))
         self.log_toggle_btn.setStyleSheet(
             f"background: transparent; border: none; padding: 2px 0px;"
             f"font-size: 11px; font-weight: bold; color: {COLOR_TEXT_DIM};"
@@ -747,7 +754,7 @@ class MainWindow(QMainWindow):
         )
         self.log_toggle_btn.clicked.connect(self._toggle_logs)
 
-        self.copy_log_btn = QPushButton("Copy")
+        self.copy_log_btn = QPushButton(tr("button.copy"))
         self.copy_log_btn.setFixedHeight(24)
         self.copy_log_btn.setCursor(CURSOR_HAND)
         self.copy_log_btn.setStyleSheet(
@@ -756,7 +763,7 @@ class MainWindow(QMainWindow):
         )
         self.copy_log_btn.clicked.connect(self._copy_logs)
 
-        clear_log_btn = QPushButton("Clear")
+        clear_log_btn = QPushButton(tr("button.clear"))
         clear_log_btn.setFixedHeight(24)
         clear_log_btn.setCursor(CURSOR_HAND)
         clear_log_btn.setStyleSheet(
@@ -851,63 +858,122 @@ class MainWindow(QMainWindow):
         idle = self.state not in ACTIVE_STATES
         has_profile = bool(self._current_profile())
 
-        act_import = QAction("Import profile (.ovpn)...\tCtrl+I", self)
+        act_import = QAction(tr("menu.import"), self)
         act_import.setEnabled(idle)
         act_import.triggered.connect(self._import_profile)
         menu.addAction(act_import)
 
-        act_reload = QAction("Tải lại danh sách profile\tCtrl+R", self)
+        act_reload = QAction(tr('menu.reload'), self)
         act_reload.setEnabled(idle)
         act_reload.triggered.connect(self._load_profiles)
         menu.addAction(act_reload)
 
         menu.addSeparator()
 
-        act_forget = QAction("Xoá thông tin đăng nhập đã lưu", self)
+        act_forget = QAction(tr('menu.forget'), self)
         act_forget.setEnabled(has_profile and idle)
         act_forget.triggered.connect(self._forget_credentials)
         menu.addAction(act_forget)
 
-        act_delete = QAction("Xoá profile này...", self)
+        act_delete = QAction(tr('menu.delete'), self)
         act_delete.triggered.connect(self._delete_profile)
         act_delete.setEnabled(has_profile and idle)
         menu.addAction(act_delete)
 
         menu.addSeparator()
 
-        act_auto = QAction("Tự động tương thích profile", self)
+        act_auto = QAction(tr('menu.auto_compat'), self)
         act_auto.setCheckable(True)
         act_auto.setChecked(self._auto_compat_enabled())
         act_auto.toggled.connect(self._set_auto_compat)
         menu.addAction(act_auto)
 
-        act_weak = QAction("Cho phép hạ bảo mật khi tương thích", self)
+        act_weak = QAction(tr('menu.weak_compat'), self)
         act_weak.setCheckable(True)
         act_weak.setChecked(self._allow_weak_compat)
         act_weak.setEnabled(self._auto_compat_enabled())
         act_weak.toggled.connect(self._set_allow_weak_compat)
         menu.addAction(act_weak)
 
-        act_comp = QAction("Chế độ nén cho profile này...", self)
+        act_comp = QAction(tr('menu.compression'), self)
         act_comp.triggered.connect(self._set_compression)
         act_comp.setEnabled(has_profile)
         menu.addAction(act_comp)
 
-        act_copy = QAction("Sao chép log\tCtrl+Shift+C", self)
+        act_copy = QAction(tr('menu.copy'), self)
         act_copy.triggered.connect(self._copy_logs)
         menu.addAction(act_copy)
 
         menu.addSeparator()
 
-        act_about = QAction("Về ứng dụng", self)
+        language_menu = menu.addMenu(tr("language.menu"))
+        selected_language = self.config_store.get_setting("language")
+        if not isinstance(selected_language, str) or selected_language not in available_languages():
+            selected_language = get_language()
+        language_actions = {}
+        for code, name in available_languages().items():
+            action = language_menu.addAction(name)
+            action.setCheckable(True)
+            action.setChecked(code == selected_language)
+            action.triggered.connect(
+                lambda checked, code=code: self._select_language(code, language_actions)
+            )
+            language_actions[code] = action
+
+        autostart = menu.addAction(tr("autostart.label"))
+        autostart.setCheckable(True)
+        autostart.setChecked(self._autostart_path().exists())
+        autostart.toggled.connect(lambda enabled: self._set_autostart(enabled, autostart))
+
+        menu.addSeparator()
+
+        act_about = QAction(tr('about.title'), self)
         act_about.triggered.connect(self._show_about)
         menu.addAction(act_about)
 
-        act_quit = QAction("Thoát\tCtrl+Q", self)
+        act_quit = QAction(tr('menu.quit'), self)
         act_quit.triggered.connect(self._quit_app)
         menu.addAction(act_quit)
 
         menu.exec(self.menu_btn.mapToGlobal(self.menu_btn.rect().bottomLeft()))
+
+    def _select_language(self, code, actions):
+        self.config_store.set_setting("language", code)
+        for language, action in actions.items():
+            action.setChecked(language == code)
+        ThemedMessageDialog.info(
+            self, tr("language.restart_title"), tr("language.restart_body")
+        )
+
+    @staticmethod
+    def _autostart_path():
+        config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+        return Path(config_home) / "autostart" / "openvpn3-gui.desktop"
+
+    def _set_autostart(self, enabled, action):
+        path = self._autostart_path()
+        try:
+            if enabled:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(
+                    "[Desktop Entry]\n"
+                    "Type=Application\n"
+                    "Name=ovpn3 GUI\n"
+                    "Exec=openvpn3-gui --minimized\n"
+                    "Icon=openvpn3-gui\n"
+                    "Terminal=false\n"
+                    "X-GNOME-Autostart-enabled=true\n",
+                    encoding="utf-8",
+                )
+            else:
+                path.unlink(missing_ok=True)
+        except OSError as exc:
+            action.blockSignals(True)
+            action.setChecked(path.exists())
+            action.blockSignals(False)
+            ThemedMessageDialog.error(
+                self, tr("autostart.label"), tr("autostart.error", error=exc)
+            )
 
     def _show_help(self):
         ok, detail = self.config_store.secret_backend_status()
@@ -922,9 +988,13 @@ class MainWindow(QMainWindow):
         text = self.log_text.toPlainText()
         if not text:
             return
-        QApplication.clipboard().setText(text)
-        self.copy_log_btn.setText("Copied ✓")
-        QTimer.singleShot(1500, lambda: self.copy_log_btn.setText("Copy"))
+        profiles = self.config_store.data.get("profiles", {})
+        usernames = [entry.get("username", "") for entry in profiles.values()
+                     if isinstance(entry, dict)]
+        usernames.append(self.user_input.text().strip())
+        QApplication.clipboard().setText(mask_usernames(text, usernames))
+        self.copy_log_btn.setText(tr("button.copied"))
+        QTimer.singleShot(1500, lambda: self.copy_log_btn.setText(tr("button.copy")))
 
     def _toggle_logs(self):
         self._set_logs_collapsed(not self._logs_collapsed)
@@ -933,7 +1003,7 @@ class MainWindow(QMainWindow):
         self._logs_collapsed = bool(collapsed)
         self.log_text.setVisible(not self._logs_collapsed)
         arrow = "▸" if self._logs_collapsed else "▾"
-        self.log_toggle_btn.setText(f"CONNECTION LOGS  {arrow}")
+        self.log_toggle_btn.setText(tr("logs.heading", arrow=arrow))
         self._sync_minimum_height()
 
     def _focus_logs(self):
@@ -948,10 +1018,10 @@ class MainWindow(QMainWindow):
             return
         confirmed = ThemedMessageDialog.confirm(
             self,
-            "Xoá thông tin đăng nhập",
-            f"Xoá Username và Password đã lưu của '{profile}'?",
-            confirm_text="Xoá",
-            cancel_text="Huỷ",
+            tr('credentials.forget_title'),
+            tr('credentials.forget_confirm', p0=profile),
+            confirm_text=tr('button.delete'),
+            cancel_text=tr('button.cancel'),
             danger=True,
         )
         if not confirmed:
@@ -960,7 +1030,7 @@ class MainWindow(QMainWindow):
         self.user_input.clear()
         self.pass_input.clear()
         self.append_log(self.active_session_token,
-                        f"-> Đã xoá thông tin đăng nhập của '{profile}'.")
+                        tr('logs.credentials_forgotten', p0=profile))
 
     def _delete_profile(self):
         """Xoá profile khỏi openvpn3 kèm thông tin đăng nhập đã lưu."""
@@ -971,21 +1041,17 @@ class MainWindow(QMainWindow):
         active = OpenVPN3Wrapper.find_session(profile)
         if active:
             ThemedMessageDialog.warning(
-                self, "Profile đang được dùng",
-                f"Profile '{profile}' đang có session VPN.\n\n"
-                "Hãy bấm Disconnect trước khi xoá.",
+                self, tr('profile.in_use'),
+                tr('profile.in_use_body', p0=profile),
             )
             return
 
         confirmed = ThemedMessageDialog.confirm(
             self,
-            "Xoá profile",
-            f"Xoá profile '{profile}' khỏi openvpn3?\n\n"
-            "• Không thể hoàn lại\n"
-            "• Username và mật khẩu đã lưu của profile này cũng bị xoá\n"
-            "• File .ovpn gốc trên máy KHÔNG bị xoá, có thể import lại",
-            confirm_text="Xoá profile",
-            cancel_text="Huỷ",
+            tr('profile.delete_title'),
+            tr('profile.delete_confirm', p0=profile),
+            confirm_text=tr('profile.delete_title'),
+            cancel_text=tr('button.cancel'),
             danger=True,
             default_cancel=True,
         )
@@ -995,7 +1061,7 @@ class MainWindow(QMainWindow):
         ok, message = OpenVPN3Wrapper.remove_config(profile)
 
         if not ok:
-            ThemedMessageDialog.error(self, "Không xoá được profile", message)
+            ThemedMessageDialog.error(self, tr('profile.delete_failed'), message)
             self.append_log(self.active_session_token, f"!! {message}")
             return
 
@@ -1011,12 +1077,12 @@ class MainWindow(QMainWindow):
             return
 
         summary = "; ".join(items)
-        if any(str(i).endswith("chưa được phép") for i in items):
-            title = "Server cần hạ bảo mật (app chưa bật, xem menu ☰)"
+        if any(str(i).endswith(tr('compat.not_allowed')) for i in items):
+            title = tr('compat.needs_permission')
         elif weakens:
-            title = "Đã tự điều chỉnh (hạ mức bảo mật)"
+            title = tr('compat.adapted_weaker')
         else:
-            title = "Đã tự điều chỉnh cho tương thích"
+            title = tr('compat.adapted')
 
         try:
             self.tray.showMessage(
@@ -1039,19 +1105,19 @@ class MainWindow(QMainWindow):
     def _set_auto_compat(self, enabled):
         self._auto_compat = bool(enabled)
         self.config_store.set_setting("auto_compat", self._auto_compat)
-        state = "BẬT" if self._auto_compat else "TẮT"
+        state = tr('setting.on') if self._auto_compat else tr('setting.off')
         self.append_log(
             self.active_session_token,
-            f"[app] Tự động tương thích profile: {state}",
+            tr('logs.auto_compat', p0=state),
         )
 
     def _set_allow_weak_compat(self, enabled):
         self._allow_weak_compat = bool(enabled)
         self.config_store.set_setting("allow_weak_compat", self._allow_weak_compat)
-        state = "BẬT" if self._allow_weak_compat else "TẮT"
+        state = tr('setting.on') if self._allow_weak_compat else tr('setting.off')
         self.append_log(
             self.active_session_token,
-            f"[app] Cho phép hạ bảo mật khi tương thích: {state}",
+            tr('logs.weak_compat', p0=state),
         )
 
     def _set_compression(self):
@@ -1072,7 +1138,7 @@ class MainWindow(QMainWindow):
         )
         self.append_log(self.active_session_token, f"[app] {message}")
         if not ok:
-            ThemedMessageDialog.error(self, "Không đặt được cấu hình", message)
+            ThemedMessageDialog.error(self, tr('config.override_failed_title'), message)
 
     def _quit_app(self):
         self._stop_workers()
@@ -1128,7 +1194,7 @@ class MainWindow(QMainWindow):
 
         self.profile_combo.setEnabled(not active)
         self.import_btn.setEnabled(not active)
-        lock_tip = "Ngắt kết nối để đổi profile" if active else ""
+        lock_tip = tr('profile.unlock_tip') if active else ""
         self.profile_combo.setToolTip(lock_tip)
         self.import_btn.setToolTip(lock_tip)
 
@@ -1137,11 +1203,11 @@ class MainWindow(QMainWindow):
             self.cert_only_widget.setVisible(False)
             username = self.user_input.text().strip()
             if username:
-                summary = f"Tài khoản: {username}"
+                summary = tr('credentials.account', p0=username)
             elif not self._current_details.get("auth_user_pass", True):
-                summary = "Xác thực: Chứng chỉ (cert-only)"
+                summary = tr('credentials.cert_summary')
             else:
-                summary = "Đang dùng phiên hiện tại"
+                summary = tr('credentials.existing')
             self.cred_summary_lbl.setText(summary)
             self.cred_summary_widget.setVisible(True)
             return
@@ -1177,24 +1243,24 @@ class MainWindow(QMainWindow):
     def _setup_tray(self):
         self.tray = QSystemTrayIcon(self)
         self.tray.setIcon(self._tray_icon("DISCONNECTED"))
-        self.tray.setToolTip(f"{APP_NAME}: Disconnected")
+        self.tray.setToolTip(tr("tray.tooltip", app=APP_NAME, status=tr("status.disconnected")))
         self.tray.activated.connect(self._on_tray_activated)
 
         tray_menu = QMenu()
-        self.tray_status_action = QAction("Chưa kết nối", self)
+        self.tray_status_action = QAction(tr('tray.disconnected'), self)
         self.tray_status_action.setEnabled(False)
 
-        show_action = QAction("Hiện cửa sổ", self)
+        show_action = QAction(tr('tray.show'), self)
         show_action.triggered.connect(self._show_window)
 
-        self.tray_connect_action = QAction("Kết nối VPN", self)
+        self.tray_connect_action = QAction(tr('tray.connect'), self)
         self.tray_connect_action.triggered.connect(self._connect_vpn)
 
-        self.tray_disconnect_action = QAction("Ngắt kết nối", self)
+        self.tray_disconnect_action = QAction(tr('tray.disconnect'), self)
         self.tray_disconnect_action.triggered.connect(self._disconnect_vpn)
         self.tray_disconnect_action.setEnabled(False)
 
-        quit_action = QAction("Thoát", self)
+        quit_action = QAction(tr('tray.quit'), self)
         quit_action.triggered.connect(self._quit_app)
 
         tray_menu.addAction(self.tray_status_action)
@@ -1285,7 +1351,7 @@ class MainWindow(QMainWindow):
 
     def _current_profile(self):
         text = self.profile_combo.currentText()
-        if not text or text == "Không tìm thấy profile":
+        if not text or text == tr('profile.not_found'):
             return ""
         return text
 
@@ -1308,7 +1374,7 @@ class MainWindow(QMainWindow):
             if last in configs:
                 self.profile_combo.setCurrentIndex(self.profile_combo.findText(last))
         else:
-            self.profile_combo.addItem("Không tìm thấy profile")
+            self.profile_combo.addItem(tr('profile.not_found'))
 
         self.profile_combo.blockSignals(False)
         self._on_profile_changed()
@@ -1327,10 +1393,10 @@ class MainWindow(QMainWindow):
             self.proto_badge.setVisible(False)
 
         if details.get("static_challenge"):
-            self.auth_badge.setText("2FA / OTP")
+            self.auth_badge.setText(tr("credentials.otp_badge"))
             self.auth_badge.setVisible(True)
         elif self._current_profile() and not details.get("auth_user_pass", True):
-            self.auth_badge.setText("Cert-only")
+            self.auth_badge.setText(tr("credentials.cert_badge"))
             self.auth_badge.setVisible(True)
         else:
             self.auth_badge.setVisible(False)
@@ -1354,15 +1420,15 @@ class MainWindow(QMainWindow):
                 "host": "", "port": "", "proto": "",
                 "static_challenge": False, "auth_user_pass": True,
             }
-            self.prof_name_lbl.setText("Chưa có profile")
-            self.prof_host_lbl.setText("Bấm '+ Import' hoặc kéo thả file .ovpn vào đây")
+            self.prof_name_lbl.setText(tr('profile.none'))
+            self.prof_host_lbl.setText(tr('profile.import_hint'))
             self.action_btn.setEnabled(False)
             self.user_input.clear()
             self.pass_input.clear()
             self._update_profile_badges()
             self._refresh_drawer_mode()
             if self.state == "DISCONNECTED":
-                self.uptime_label.setText("Chưa có profile")
+                self.uptime_label.setText(tr('profile.none'))
             return
 
         self.action_btn.setEnabled(True)
@@ -1373,7 +1439,7 @@ class MainWindow(QMainWindow):
         server = OpenVPN3Wrapper.format_server(
             details["host"], details["port"], details["proto"]
         )
-        self.prof_host_lbl.setText(server or "Không đọc được server từ profile")
+        self.prof_host_lbl.setText(server or tr('profile.server_unknown'))
         self._update_profile_badges()
 
         self.config_store.set_last_profile(profile)
@@ -1384,13 +1450,13 @@ class MainWindow(QMainWindow):
         self._clear_validation_error()
         self._refresh_drawer_mode()
         if self.state == "DISCONNECTED":
-            self.uptime_label.setText("Sẵn sàng kết nối")
+            self.uptime_label.setText(tr('status.ready'))
         self._sync_minimum_height()
 
     def _import_profile(self):
         file_path, _ = QFileDialog.getOpenFileName(
-            self, "Import OpenVPN profile", os.path.expanduser("~"),
-            "OpenVPN profile (*.ovpn);;Tất cả file (*)",
+            self, tr("profile.import_title"), os.path.expanduser("~"),
+            tr('profile.file_filter'),
         )
         if not file_path:
             return
@@ -1402,13 +1468,13 @@ class MainWindow(QMainWindow):
 
         if ok:
             self.append_log(self.active_session_token,
-                            f"-> Đã import profile '{name}'.")
+                            tr('logs.profile_imported', p0=name))
             self._load_profiles()
             index = self.profile_combo.findText(name)
             if index >= 0:
                 self.profile_combo.setCurrentIndex(index)
         else:
-            ThemedMessageDialog.error(self, "Lỗi import", message)
+            ThemedMessageDialog.error(self, tr('profile.import_error'), message)
 
     def _warn_if_no_keyring(self):
         messages = []
@@ -1416,18 +1482,17 @@ class MainWindow(QMainWindow):
         ok, detail = self.config_store.secret_backend_status()
         if not ok:
             messages.append(
-                f"Keyring không dùng được ({detail}), nên app không lưu mật "
-                f"khẩu; chỉ nhớ username."
+                tr('keyring.unavailable_banner', p0=detail)
             )
         elif self.config_store.migrated_profiles:
             names = ", ".join(self.config_store.migrated_profiles)
             self.append_log(
-                0, f"-> Đã chuyển mật khẩu của [{names}] từ plaintext sang keyring."
+                0, tr('logs.password_migrated', p0=names)
             )
 
         if self.config_store.plaintext_left:
             names = ", ".join(self.config_store.plaintext_left)
-            messages.append(f"Còn mật khẩu plaintext của: {names}")
+            messages.append(tr('keyring.plaintext_left', p0=names))
 
         if messages:
             self.banner.show_message("  ".join(messages), kind="warning", tag="keyring")
@@ -1446,7 +1511,7 @@ class MainWindow(QMainWindow):
 
         if not entry["connected"]:
             self.append_log(
-                0, f"-> Có session '{profile}' nhưng trạng thái là {entry['minor']}."
+                0, tr('logs.session_inactive', p0=profile, p1=entry['minor'])
             )
             return
 
@@ -1464,8 +1529,8 @@ class MainWindow(QMainWindow):
         started = OpenVPN3Wrapper.get_session_start_time(entry)
         self.session_started_at = started if started else time.time()
 
-        self.append_log(token, f"-> Gắn vào session đang chạy: {entry['path']}")
-        self.update_status_ui(token, "CONNECTED", "Session có sẵn")
+        self.append_log(token, tr('logs.session_adopted', p0=entry['path']))
+        self.update_status_ui(token, "CONNECTED", tr('status.existing'))
 
         self.monitor = VPNMonitorWorker(
             token=token,
@@ -1549,7 +1614,7 @@ class MainWindow(QMainWindow):
     def _connect_vpn(self):
         profile = self._current_profile()
         if not profile:
-            self.error_msg_lbl.setText("Hãy import hoặc chọn một profile hợp lệ.")
+            self.error_msg_lbl.setText(tr('credentials.choose_profile'))
             self.error_msg_lbl.setVisible(True)
             return
 
@@ -1570,7 +1635,7 @@ class MainWindow(QMainWindow):
                 has_error = True
 
             if has_error:
-                self.error_msg_lbl.setText("Username và Password là bắt buộc.")
+                self.error_msg_lbl.setText(tr('credentials.required'))
                 self.error_msg_lbl.setVisible(True)
                 return
 
@@ -1593,7 +1658,7 @@ class MainWindow(QMainWindow):
         self._tunnel_device = ""
 
         self._reset_stats()
-        self.update_status_ui(token, "CONNECTING", "Bắt đầu kết nối...")
+        self.update_status_ui(token, "CONNECTING", tr('status.starting'))
 
         self.worker = VPNConnectWorker(
             token=token,
@@ -1640,22 +1705,22 @@ class MainWindow(QMainWindow):
             self.uptime_label.setToolTip(detail)
 
         if status == "CONNECTED":
-            self.status_title.setText("Securely Connected!")
+            self.status_title.setText(tr("status.connected"))
             self.status_title.setStyleSheet(
                 f"font-size: 18px; font-weight: bold; color: {COLOR_GREEN};"
             )
             self.uptime_label.setStyleSheet(
                 f"font-size: 14px; color: {COLOR_TEXT}; font-weight: 600;"
             )
-            self.action_btn.setText("Disconnect")
+            self.action_btn.setText(tr("button.disconnect"))
             self._set_btn_connected(True)
             self.error_callout.setVisible(False)
             self.graph_container.setVisible(True)
 
             active_prof = self._connected_profile or self._current_profile()
             self.tray.setIcon(self._tray_icon("CONNECTED"))
-            self.tray.setToolTip(f"{APP_NAME}: Connected ({active_prof})")
-            self.tray_status_action.setText(f"{active_prof} — Đã kết nối")
+            self.tray.setToolTip(tr("tray.connected_tooltip", app=APP_NAME, profile=active_prof))
+            self.tray_status_action.setText(tr('tray.profile_connected', p0=active_prof))
             self.tray_connect_action.setEnabled(False)
             self.tray_disconnect_action.setEnabled(True)
 
@@ -1666,65 +1731,65 @@ class MainWindow(QMainWindow):
                 self.tick_timer.start(1000)
 
         elif status in ("CONNECTING", "CHALLENGE"):
-            label = "Connecting..." if status == "CONNECTING" else "Cần xác thực..."
+            label = tr("status.connecting") if status == "CONNECTING" else tr('status.challenge')
             self.status_title.setText(label)
             self.status_title.setStyleSheet(
                 f"font-size: 18px; font-weight: bold; color: {COLOR_AMBER};"
             )
-            self.uptime_label.setText(detail or "Đang thiết lập kết nối...")
+            self.uptime_label.setText(detail or tr('status.establishing'))
             self.uptime_label.setStyleSheet(
                 "font-size: 12px; color: #CBD5E1; font-weight: 500;"
             )
-            self.action_btn.setText("Cancel")
+            self.action_btn.setText(tr("button.cancel"))
             self._set_btn_connected(False)
             self.error_callout.setVisible(False)
             self.graph_container.setVisible(False)
 
             self.tray.setIcon(self._tray_icon(status))
-            self.tray.setToolTip(f"{APP_NAME}: {detail or 'Connecting...'}")
-            self.tray_status_action.setText(detail or "Đang kết nối...")
+            self.tray.setToolTip(tr("tray.tooltip", app=APP_NAME, status=detail or tr("status.connecting")))
+            self.tray_status_action.setText(detail or tr('status.connecting_detail'))
             self.tray_connect_action.setEnabled(False)
             self.tray_disconnect_action.setEnabled(True)
 
         elif status == "DISCONNECTED":
             self._connected_profile = ""
             self._tunnel_device = ""
-            self.status_title.setText("Disconnected")
+            self.status_title.setText(tr("status.disconnected"))
             self.status_title.setStyleSheet(
                 f"font-size: 18px; font-weight: bold; color: {COLOR_TEXT_MUTED};"
             )
             self.uptime_label.setStyleSheet(
                 f"font-size: 12px; color: {COLOR_TEXT_DIM}; font-weight: 500;"
             )
-            self.action_btn.setText("Connect")
+            self.action_btn.setText(tr("button.connect"))
             self._set_btn_connected(False)
             self._reset_stats()
             self.error_callout.setVisible(False)
             self.graph_container.setVisible(False)
 
-            sub = detail if detail == "Đã huỷ xác thực" else (
-                "Sẵn sàng kết nối" if self._current_profile() else "Chưa có profile"
+            sub = detail if detail == tr('status.auth_cancelled') else (
+                tr('status.ready') if self._current_profile() else tr('profile.none')
             )
             self.uptime_label.setText(sub)
 
             self.tray.setIcon(self._tray_icon("DISCONNECTED"))
-            self.tray.setToolTip(f"{APP_NAME}: Disconnected")
-            self.tray_status_action.setText("Chưa kết nối")
+            self.tray.setToolTip(tr("tray.tooltip", app=APP_NAME, status=tr("status.disconnected")))
+            self.tray_status_action.setText(tr('tray.disconnected'))
             self.tray_connect_action.setEnabled(bool(self._current_profile()))
             self.tray_disconnect_action.setEnabled(False)
 
         elif status == "ERROR":
             self._connected_profile = ""
             self._tunnel_device = ""
-            self.status_title.setText("Connection Failed")
+            self.status_title.setText(tr("status.failed"))
             self.status_title.setStyleSheet(
                 f"font-size: 18px; font-weight: bold; color: {COLOR_RED};"
             )
-            self.uptime_label.setText("Kiểm tra thông tin hoặc xem log bên dưới")
+            self.uptime_label.setText(tr('status.check_details'))
             self.uptime_label.setStyleSheet(
                 "font-size: 12px; color: #FCA5A5; font-weight: 500;"
             )
-            self.action_btn.setText("Connect")
+            self.action_btn.setText(tr("button.connect"))
             self._set_btn_connected(False)
             self._reset_stats()
             self.graph_container.setVisible(False)
@@ -1735,7 +1800,7 @@ class MainWindow(QMainWindow):
                 self.error_callout.setVisible(True)
                 self.append_log(token, f"!! {detail}")
                 lowered = detail.lower()
-                if "auth" in lowered or "xác thực" in lowered:
+                if "auth" in lowered or tr('status.auth_keyword') in lowered:
                     if self.cred_form_widget.isVisible():
                         self._set_input_invalid(self.user_input, True)
                         self._set_input_invalid(self.pass_input, True)
@@ -1743,8 +1808,8 @@ class MainWindow(QMainWindow):
                 self.error_callout.setVisible(False)
 
             self.tray.setIcon(self._tray_icon("ERROR"))
-            self.tray.setToolTip(f"{APP_NAME}: Error")
-            self.tray_status_action.setText("Kết nối thất bại")
+            self.tray.setToolTip(tr("tray.tooltip", app=APP_NAME, status=tr("status.error")))
+            self.tray_status_action.setText(tr('status.failed_detail'))
             self.tray_connect_action.setEnabled(bool(self._current_profile()))
             self.tray_disconnect_action.setEnabled(False)
 
@@ -1777,8 +1842,8 @@ class MainWindow(QMainWindow):
         self.prev_bytes_out = None
         self.prev_sample_time = None
         self.last_stats_at = None
-        self.dl_speed_lbl.setText("0 B/s")
-        self.ul_speed_lbl.setText("0 B/s")
+        self.dl_speed_lbl.setText(tr("traffic.rate_bytes", value=0))
+        self.ul_speed_lbl.setText(tr("traffic.rate_bytes", value=0))
         self.freshness_lbl.setText("")
         self.total_bytes_lbl.setText("")
         self.graph_widget.clear()
@@ -1791,7 +1856,7 @@ class MainWindow(QMainWindow):
         now = time.time()
         self.last_stats_at = now
         self.total_bytes_lbl.setText(
-            f"Tổng phiên: ↓ {format_bytes(bytes_in)} · ↑ {format_bytes(bytes_out)}"
+            tr('traffic.total', p0=format_bytes(bytes_in), p1=format_bytes(bytes_out))
         )
 
         if self.prev_bytes_in is None or self.prev_sample_time is None:
@@ -1827,9 +1892,9 @@ class MainWindow(QMainWindow):
         if self.last_stats_at is not None:
             age = int(time.time() - self.last_stats_at)
             if age <= 1:
-                self.freshness_lbl.setText("vừa cập nhật")
+                self.freshness_lbl.setText(tr('traffic.fresh'))
             else:
-                self.freshness_lbl.setText(f"~ {age} giây trước")
+                self.freshness_lbl.setText(tr('traffic.age', p0=age))
 
     def append_log(self, token, text):
         if token and token != self.active_session_token:
@@ -1856,7 +1921,7 @@ class MainWindow(QMainWindow):
         elif "[WARN]" in line:
             msg_fmt.setForeground(QColor("#FBBF24"))
         elif line.startswith("[app]") or line.startswith("->"):
-            msg_fmt.setForeground(QColor("#14BA52" if "kết nối" in line.lower() and "thất bại" not in line.lower() else "#CBD5E1"))
+            msg_fmt.setForeground(QColor("#14BA52" if line == tr("logs.tunnel_connected") else "#CBD5E1"))
         else:
             msg_fmt.setForeground(QColor("#7DD3FC"))
 
@@ -1873,7 +1938,7 @@ class MainWindow(QMainWindow):
             if not self._tray_minimized_notified:
                 self._tray_minimized_notified = True
                 self.tray.showMessage(
-                    APP_NAME, "Ứng dụng đã thu nhỏ xuống system tray.",
+                    APP_NAME, tr('tray.minimized'),
                     TRAY_MSG_INFO, 2000,
                 )
             event.ignore()
@@ -1892,8 +1957,24 @@ def load_brand_font():
             QFontDatabase.addApplicationFont(os.path.join(fonts_dir, name))
 
 
+def _initialize_language():
+    language = get_language()
+    try:
+        with open(CONFIG_FILE, encoding="utf-8") as config_file:
+            data = json.load(config_file)
+        settings = data.get("settings", {}) if isinstance(data, dict) else {}
+        if isinstance(settings, dict) and settings.get("language") in available_languages():
+            language = settings["language"]
+    except (OSError, ValueError):
+        pass
+    set_language(language)
+
+
 def main():
-    app = QApplication(sys.argv)
+    _initialize_language()
+    minimized = "--minimized" in sys.argv[1:]
+    qt_args = [arg for arg in sys.argv if arg != "--minimized"]
+    app = QApplication(qt_args)
     app.setApplicationName(APP_NAME)
     app.setApplicationDisplayName(APP_NAME)
 
@@ -1902,13 +1983,14 @@ def main():
     app.setQuitOnLastWindowClosed(False)
 
     if activate_running_instance():
-        print("[main] Đã có instance đang chạy, hiện cửa sổ đó.")
+        print(tr('startup.already_running'))
         return 0
 
     load_brand_font()
 
     window = MainWindow()
-    window.show()
+    if not minimized or not QSystemTrayIcon.isSystemTrayAvailable():
+        window.show()
     return app.exec()
 
 

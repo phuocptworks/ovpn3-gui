@@ -16,6 +16,8 @@ Các sửa đổi chính so với bản cũ:
     GUI thread không còn gọi D-Bus.
 """
 
+from i18n import tr
+
 import os
 import subprocess
 import threading
@@ -105,7 +107,7 @@ def ensure_glib_loop():
             _glib_thread.start()
             return True
         except Exception as exc:
-            print(f"[openvpn_wrapper] Không dựng được GLib main loop: {exc}")
+            print(tr('backend.loop_failed', p0=exc))
             _glib_loop = None
             _glib_thread = None
             return False
@@ -266,13 +268,13 @@ def _matches_tls_version(text):
 # (nhận diện, key override, giá trị, mô tả cho người dùng, có làm yếu bảo mật)
 REACTIVE_COMPAT_RULES = (
     (_matches_compression, "allow-compression", "asym",
-     "cho phép nhận dữ liệu nén từ server", False),
+     'compat.receive_compression', False),
     (_matches_legacy_algo, "enable-legacy-algorithms", "true",
-     "bật thuật toán mã hoá cũ", True),
+     'compat.legacy_algorithms', True),
     (_matches_weak_cert, "tls-cert-profile", "legacy",
-     "chấp nhận certificate theo chuẩn cũ", True),
+     'compat.legacy_certificate', True),
     (_matches_tls_version, "tls-version-min", "tls_1_0",
-     "hạ mức TLS tối thiểu xuống 1.0", True),
+     'compat.tls_minimum', True),
 )
 
 
@@ -337,7 +339,7 @@ class OpenVPN3Wrapper:
             if names:
                 return names
         except Exception as exc:
-            print(f"[openvpn_wrapper] Lỗi liệt kê config qua D-Bus: {exc}")
+            print(tr('backend.list_configs_failed', p0=exc))
             reset_bus()
 
         # Dự phòng bằng CLI
@@ -460,7 +462,7 @@ class OpenVPN3Wrapper:
             sm = SessionManager(get_bus())
             available = sm.FetchAvailableSessions()
         except Exception as exc:
-            print(f"[openvpn_wrapper] Lỗi lấy danh sách session: {exc}")
+            print(tr('backend.list_sessions_failed', p0=exc))
             reset_bus()
             return sessions
 
@@ -575,8 +577,8 @@ class OpenVPN3Wrapper:
                 cmd, capture_output=True, text=True, timeout=30, check=False
             )
             if res.returncode == 0:
-                return True, "Import profile thành công."
-            return False, (res.stderr or res.stdout or "Import thất bại.").strip()
+                return True, tr('profile.import_success')
+            return False, (res.stderr or res.stdout or tr('profile.import_failed')).strip()
         except Exception as exc:
             return False, str(exc)
 
@@ -607,7 +609,7 @@ class OpenVPN3Wrapper:
         SetOverride qua D-Bus phải khớp chính xác (bool vs string), CLI tự lo.
         """
         if not config_name:
-            return False, "Chưa chọn profile."
+            return False, tr('profile.not_selected')
         try:
             res = subprocess.run(
                 ["openvpn3", "config-manage", "--config", config_name,
@@ -615,8 +617,8 @@ class OpenVPN3Wrapper:
                 capture_output=True, text=True, timeout=20, check=False,
             )
             if res.returncode == 0:
-                return True, (res.stdout or "").strip() or f"Đã đặt {key}={value}."
-            return False, (res.stderr or res.stdout or "Không đặt được.").strip()
+                return True, (res.stdout or "").strip() or tr('config.override_set', p0=key, p1=value)
+            return False, (res.stderr or res.stdout or tr('config.override_failed')).strip()
         except Exception as exc:
             return False, str(exc)
 
@@ -672,11 +674,10 @@ class OpenVPN3Wrapper:
             )
             if ok:
                 applied.append(
-                    "allow-compression=asym (profile dùng nén, cho phép nhận "
-                    "dữ liệu nén từ server)"
+                    tr('compat.preflight_compression')
                 )
             else:
-                applied.append(f"KHÔNG đặt được allow-compression: {message}")
+                applied.append(tr('compat.compression_failed', p0=message))
 
         return applied
 
@@ -689,14 +690,13 @@ class OpenVPN3Wrapper:
         Trả về (ok, message).
         """
         if not config_name:
-            return False, "Chưa chọn profile nào."
+            return False, tr('profile.none_selected')
 
         # Chặn xoá profile đang có session chạy
         active = OpenVPN3Wrapper.find_session(config_name)
         if active:
             return False, (
-                f"Profile '{config_name}' đang có session VPN "
-                f"({active['minor']}). Hãy ngắt kết nối trước khi xoá."
+                tr('profile.active_session', p0=config_name, p1=active['minor'])
             )
 
         try:
@@ -713,13 +713,13 @@ class OpenVPN3Wrapper:
                     Configuration(bus, path).Remove()
                     removed += 1
                 except Exception as exc:
-                    print(f"[openvpn_wrapper] Không xoá được {path}: {exc}")
+                    print(tr('backend.remove_path_failed', p0=path, p1=exc))
 
             if removed:
-                extra = f" ({removed} bản trùng tên)" if removed > 1 else ""
-                return True, f"Đã xoá profile '{config_name}'{extra}."
+                extra = tr('profile.duplicates', p0=removed) if removed > 1 else ""
+                return True, tr('profile.removed_copies', p0=config_name, p1=extra)
         except Exception as exc:
-            print(f"[openvpn_wrapper] Xoá qua D-Bus thất bại: {exc}")
+            print(tr('backend.remove_failed', p0=exc))
             reset_bus()
 
         # Dự phòng bằng CLI
@@ -729,8 +729,8 @@ class OpenVPN3Wrapper:
                 capture_output=True, text=True, timeout=20, check=False,
             )
             if res.returncode == 0:
-                return True, f"Đã xoá profile '{config_name}'."
-            return False, (res.stderr or res.stdout or "Xoá thất bại.").strip()
+                return True, tr('profile.removed', p0=config_name)
+            return False, (res.stderr or res.stdout or tr('profile.remove_failed')).strip()
         except Exception as exc:
             return False, str(exc)
 
@@ -751,8 +751,8 @@ class OpenVPN3Wrapper:
                     closed += 1
                 except Exception as exc:
                     if not _is_gone(exc):
-                        print(f"[openvpn_wrapper] Lỗi ngắt session: {exc}")
-            return True, f"Đã ngắt {closed} session."
+                        print(tr('backend.disconnect_failed', p0=exc))
+            return True, tr('session.disconnected_count', p0=closed)
         except Exception as exc:
             reset_bus()
             return False, str(exc)
@@ -792,7 +792,7 @@ class _BaseWorker(threading.Thread):
             return
 
         if not ensure_glib_loop():
-            self.log("(không dựng được main loop, log của openvpn3 sẽ thiếu)")
+            self.log(tr('logs.no_main_loop'))
             return
 
         def on_log(*args):
@@ -809,7 +809,7 @@ class _BaseWorker(threading.Thread):
             session.LogCallback(on_log)
             self._logged_session = session
         except Exception as exc:
-            self.log(f"(không bật được log của openvpn3: {exc})")
+            self.log(tr('logs.enable_failed', p0=exc))
 
     def detach_log(self):
         if self._logged_session is None:
@@ -849,8 +849,8 @@ class _BaseWorker(threading.Thread):
                 status = session.GetStatus()
             except Exception as exc:
                 if _is_gone(exc):
-                    self.log("[app] Session đã bị đóng từ bên ngoài.")
-                    self.set_status("DISCONNECTED", "Session đã kết thúc")
+                    self.log(tr('logs.session_closed_external'))
+                    self.set_status("DISCONNECTED", tr('status.session_ended'))
                     return
                 continue
 
@@ -861,14 +861,14 @@ class _BaseWorker(threading.Thread):
                 bytes_in, bytes_out = OpenVPN3Wrapper.get_statistics_for(session)
                 self.push_stats(bytes_in, bytes_out)
             elif minor in ("CONN_RECONNECTING", "CONN_RESUMING"):
-                self.set_status("CONNECTING", message or "Đang kết nối lại...")
+                self.set_status("CONNECTING", message or tr('status.reconnecting'))
             elif minor == "CONN_PAUSED":
-                self.set_status("CONNECTING", message or "Session đang tạm dừng")
+                self.set_status("CONNECTING", message or tr('status.paused'))
             elif minor in ("CONN_DISCONNECTED", "CONN_DONE", "SESS_REMOVED"):
-                self.set_status("DISCONNECTED", message or "Đã ngắt kết nối")
+                self.set_status("DISCONNECTED", message or tr('status.disconnected_detail'))
                 return
             elif minor in ("CONN_FAILED", "CONN_AUTH_FAILED"):
-                self.set_status("ERROR", message or "Kết nối thất bại")
+                self.set_status("ERROR", message or tr('status.failed_detail'))
                 return
 
 
@@ -880,18 +880,18 @@ class VPNDisconnectWorker(_BaseWorker):
         self.config_name = config_name
 
     def run(self):
-        self.set_status("CONNECTING", "Đang ngắt kết nối...")
-        target = self.config_name or "tất cả profile"
-        self.log(f"[app] Đang ngắt session VPN ({target})...")
+        self.set_status("CONNECTING", tr('status.disconnecting'))
+        target = self.config_name or tr('profile.all')
+        self.log(tr('logs.disconnecting', p0=target))
 
         ok, message = OpenVPN3Wrapper.disconnect(self.config_name)
         time.sleep(0.3)
 
         if ok:
             self.log(f"[app] {message}")
-            self.set_status("DISCONNECTED", "Người dùng chủ động ngắt")
+            self.set_status("DISCONNECTED", tr('status.user_disconnected'))
         else:
-            self.log(f"[app] Ngắt kết nối thất bại: {message}")
+            self.log(tr('logs.disconnect_failed', p0=message))
             self.set_status("ERROR", message)
 
 
@@ -911,8 +911,8 @@ class VPNMonitorWorker(_BaseWorker):
         try:
             session = Session(get_bus(), self.session_path)
         except Exception as exc:
-            self.log(f"[app] Không gắn được vào session có sẵn: {exc}")
-            self.set_status("DISCONNECTED", "Không đọc được session")
+            self.log(tr('logs.adopt_failed', p0=exc))
+            self.set_status("DISCONNECTED", tr('status.session_unreadable'))
             return
 
         self.attach_log(session)
@@ -955,10 +955,10 @@ class VPNConnectWorker(_BaseWorker):
 
     def _ask_challenge(self, label, visible):
         if not self.challenge_callback:
-            self.log(f"[app] Server yêu cầu '{label}' nhưng UI không hỗ trợ nhập.")
+            self.log(tr('logs.challenge_unsupported', p0=label))
             return None
         self.set_status("CHALLENGE", label)
-        self.log(f"[app] Server yêu cầu xác thực bổ sung: {label}")
+        self.log(tr('logs.challenge_requested', p0=label))
         value = self.challenge_callback(self.token, label, visible)
         if value is None:
             self._user_cancelled = True
@@ -985,37 +985,37 @@ class VPNConnectWorker(_BaseWorker):
         elif "user" in var_name:
             if self.username:
                 value = self.username
-                self.log(f"[app] Gửi Username: {self.username}")
+                self.log(tr('logs.send_username', p0=self.username))
             else:
                 value = self._ask_challenge(label, True)
         elif "pass" in var_name:
             if self.password:
                 value = self.password
-                self.log("[app] Gửi Password: *****")
+                self.log(tr('logs.send_password'))
             else:
                 value = self._ask_challenge(label, False)
         elif masked:
             if self.password:
                 value = self.password
-                self.log(f"[app] Gửi giá trị ẩn cho '{label}'")
+                self.log(tr('logs.send_hidden', p0=label))
             else:
                 value = self._ask_challenge(label, False)
         else:
             if self.username:
                 value = self.username
-                self.log(f"[app] Gửi giá trị cho '{label}'")
+                self.log(tr('logs.send_input', p0=label))
             else:
                 value = self._ask_challenge(label, True)
 
         if value is None:
-            self.log(f"[app] Người dùng huỷ nhập '{label}'.")
+            self.log(tr('logs.input_cancelled', p0=label))
             return False
 
         try:
             slot.ProvideInput(value)
             return True
         except Exception as exc:
-            self.log(f"[app] Không gửi được input cho '{label}': {exc}")
+            self.log(tr('logs.input_failed', p0=label, p1=exc))
             return False
 
     def _provide_pending_input(self):
@@ -1067,7 +1067,7 @@ class VPNConnectWorker(_BaseWorker):
         try:
             self._run_inner()
         except Exception as exc:
-            self.log(f"[app] Ngoại lệ D-Bus: {exc}")
+            self.log(tr('logs.dbus_exception', p0=exc))
             if not self.should_stop:
                 self.set_status("ERROR", str(exc))
             self._teardown()
@@ -1082,7 +1082,7 @@ class VPNConnectWorker(_BaseWorker):
         if self.auto_compat:
             applied = OpenVPN3Wrapper.preflight_compat(self.config_name)
             for item in applied:
-                self.log(f"[app] Tự điều chỉnh trước khi kết nối: {item}")
+                self.log(tr('logs.preflight', p0=item))
             if applied and self.compat_callback:
                 self.compat_callback(self.token, applied, False)
 
@@ -1096,14 +1096,14 @@ class VPNConnectWorker(_BaseWorker):
                 return
 
             self.log(
-                f"[app] Thử kết nối lại (lần {attempt + 2}) sau khi điều chỉnh."
+                tr('logs.retry', p0=attempt + 2)
             )
             self.last_error_line = ""
             time.sleep(0.5)
 
         self.set_status(
             "ERROR",
-            "Đã tự điều chỉnh nhưng vẫn không kết nối được. Xem log để biết lý do.",
+            tr('status.compat_exhausted'),
         )
 
     def _decide_retry(self):
@@ -1120,16 +1120,15 @@ class VPNConnectWorker(_BaseWorker):
             return False
 
         key, value, label, weakens = rule
+        label = tr(label)
 
         if weakens and not self.allow_weaken:
             self.log(
-                f"[app] Server cần {key}={value} ({label}). Điều chỉnh này hạ "
-                "mức bảo mật nên app không tự bật. Nếu tin server này, bật "
-                "menu ☰ → Cho phép hạ bảo mật khi tương thích, rồi kết nối lại."
+                tr('logs.weaker_blocked', p0=key, p1=value, p2=label)
             )
             if self.compat_callback:
                 self.compat_callback(
-                    self.token, [f"cần {key}={value} ({label}), chưa được phép"], True
+                    self.token, [tr('compat.blocked_item', p0=key, p1=value, p2=label)], True
                 )
             return False
 
@@ -1148,34 +1147,33 @@ class VPNConnectWorker(_BaseWorker):
         self.applied_fixes.add(key)
 
         if not ok:
-            self.log(f"[app] Không đặt được {key}: {message}")
+            self.log(tr('logs.override_failed', p0=key, p1=message))
             return False
 
-        note = f"{key}={value} ({label})"
-        self.log(f"[app] Tự điều chỉnh: {note}")
+        note = tr("compat.override_note", override=key, value=value, label=label)
+        self.log(tr('logs.adapted', p0=note))
         if weakens:
             self.log(
-                "[app] LƯU Ý: điều chỉnh này hạ mức bảo mật để tương thích "
-                "với server cũ."
+                tr('logs.weaker_warning')
             )
         if self.compat_callback:
             self.compat_callback(self.token, [note], weakens)
 
         # OTP dùng một lần, session cũ đã chết -> lần thử lại sẽ hỏi mã mới
         self.log(
-            "[app] Nếu profile dùng OTP, lần thử lại sẽ cần mã mới."
+            tr('logs.otp_retry')
         )
         return True
 
     def _attempt_connect(self):
-        self.set_status("CONNECTING", "Đang dọn session cũ...")
+        self.set_status("CONNECTING", tr('status.cleaning'))
         OpenVPN3Wrapper.disconnect(self.config_name)
         time.sleep(0.4)
 
         if self.should_stop:
             return "stopped"
 
-        self.set_status("CONNECTING", "Đang tạo session OpenVPN 3...")
+        self.set_status("CONNECTING", tr('status.creating'))
 
         bus = get_bus()
         cm = ConfigurationManager(bus)
@@ -1183,12 +1181,12 @@ class VPNConnectWorker(_BaseWorker):
 
         cfg_paths = cm.LookupConfigName(self.config_name)
         if not cfg_paths:
-            self.set_status("ERROR", f"Không tìm thấy profile '{self.config_name}'.")
+            self.set_status("ERROR", tr('profile.named_not_found', p0=self.config_name))
             return "failed"
 
         cfg = Configuration(bus, cfg_paths[0])
         self.session = sm.NewTunnel(cfg)
-        self.log(f"[app] Session: {self.session.GetPath()}")
+        self.log(tr("logs.session_created", path=self.session.GetPath()))
 
         # Bật stream log gốc của openvpn3 NGAY sau khi có session, để bắt được
         # cả các lỗi xảy ra trong lúc xác thực.
@@ -1200,7 +1198,7 @@ class VPNConnectWorker(_BaseWorker):
 
         self._user_cancelled = False
         # Cung cấp credential tới khi session báo Ready
-        self.set_status("CONNECTING", "Đang gửi thông tin đăng nhập...")
+        self.set_status("CONNECTING", tr('status.sending_credentials'))
         for _ in range(MAX_CREDENTIAL_ROUNDS):
             if self.should_stop:
                 self._teardown()
@@ -1212,18 +1210,18 @@ class VPNConnectWorker(_BaseWorker):
                 if _is_gone(exc):
                     self._wait_for_log()
                     self.set_status("ERROR", self._failure_reason(
-                        "Session bị đóng khi đang xác thực."))
+                        tr('status.closed_during_auth')))
                     return "retry" if self._decide_retry() else "failed"
                 if self._provide_pending_input() == 0:
                     self._teardown()
                     if self._user_cancelled:
-                        self.set_status("DISCONNECTED", "Đã huỷ xác thực")
+                        self.set_status("DISCONNECTED", tr('status.auth_cancelled'))
                         return "stopped"
-                    self.set_status("ERROR", f"Thiếu thông tin đăng nhập: {exc}")
+                    self.set_status("ERROR", tr('status.missing_credentials', p0=exc))
                     return "failed"
                 time.sleep(0.2)
         else:
-            self.set_status("ERROR", "Xác thực không hoàn tất sau nhiều lần thử.")
+            self.set_status("ERROR", tr('status.auth_incomplete'))
             self._teardown()
             return "failed"
 
@@ -1232,18 +1230,18 @@ class VPNConnectWorker(_BaseWorker):
             return "stopped"
 
         self.session.Connect()
-        self.set_status("CONNECTING", "Đang thiết lập tunnel...")
+        self.set_status("CONNECTING", tr('status.tunnel_setup'))
 
         connected = self._wait_for_tunnel()
 
         if self.should_stop:
             self._teardown()
-            self.set_status("DISCONNECTED", "Người dùng chủ động ngắt")
+            self.set_status("DISCONNECTED", tr('status.user_disconnected'))
             return "stopped"
 
         if self._user_cancelled:
             self._teardown()
-            self.set_status("DISCONNECTED", "Đã huỷ xác thực")
+            self.set_status("DISCONNECTED", tr('status.auth_cancelled'))
             return "stopped"
 
         if not connected:
@@ -1251,9 +1249,9 @@ class VPNConnectWorker(_BaseWorker):
             # nào chữa được không -> nếu có thì đặt rồi báo vòng ngoài thử lại.
             return "retry" if self._decide_retry() else "failed"
 
-        self.log("[app] Tunnel đã kết nối.")
+        self.log(tr('logs.tunnel_connected'))
         self.push_device(OpenVPN3Wrapper.get_session_device(self.session))
-        self.set_status("CONNECTED", "Tunnel VPN đang hoạt động")
+        self.set_status("CONNECTED", tr('status.tunnel_active'))
 
         bytes_in, bytes_out = OpenVPN3Wrapper.get_statistics_for(self.session)
         self.push_stats(bytes_in, bytes_out)
@@ -1320,7 +1318,7 @@ class VPNConnectWorker(_BaseWorker):
             if _is_gone(exc):
                 return False
             # Vẫn còn thiếu thông tin: để vòng lặp ngoài xử lý tiếp
-            self.log(f"[app] Backend chưa sẵn sàng: {str(exc)[:120]}")
+            self.log(tr('logs.backend_not_ready', p0=str(exc)[:120]))
             return True
         except Exception:
             return True
@@ -1331,7 +1329,7 @@ class VPNConnectWorker(_BaseWorker):
         except Exception as exc:
             if _is_gone(exc):
                 return False
-            self.log(f"[app] Connect() lỗi: {str(exc)[:120]}")
+            self.log(tr('logs.connect_exception', p0=str(exc)[:120]))
             return True
 
     def _wait_for_tunnel(self):
@@ -1357,7 +1355,7 @@ class VPNConnectWorker(_BaseWorker):
                 if _is_gone(exc):
                     self._wait_for_log()
                     self.set_status("ERROR", self._failure_reason(
-                        "Session bị đóng trước khi tunnel hoạt động."))
+                        tr('status.closed_before_tunnel')))
                     return False
                 time.sleep(CONNECT_POLL_INTERVAL)
                 continue
@@ -1374,19 +1372,19 @@ class VPNConnectWorker(_BaseWorker):
             if minor == "CONN_AUTH_FAILED":
                 self._wait_for_log()
                 self.set_status("ERROR", self._failure_reason(
-                    message or "Xác thực thất bại."))
+                    message or tr('status.auth_failed')))
                 self._teardown()
                 return False
 
             if minor in ("CONN_FAILED", "CONN_DISCONNECTED", "CONN_DONE"):
                 self._wait_for_log()
                 self.set_status("ERROR", self._failure_reason(
-                    message or "Kết nối thất bại."))
+                    message or tr('status.connection_failed')))
                 self._teardown()
                 return False
 
             if minor == "SESS_AUTH_URL":
-                self.set_status("CHALLENGE", message or "Cần xác thực qua trình duyệt")
+                self.set_status("CHALLENGE", message or tr('status.browser_auth'))
 
             # Kiểm tra hàng đợi input mỗi 4 vòng (~1 giây), KHÔNG chỉ khi
             # StatusMinor báo challenge. Trạng thái SESS_AUTH_CHALLENGE có thể
@@ -1410,23 +1408,23 @@ class VPNConnectWorker(_BaseWorker):
                         return False
 
                     if provided > 0:
-                        self.set_status("CONNECTING", "Đang gửi mã xác thực...")
+                        self.set_status("CONNECTING", tr('status.sending_code'))
                         if not self._resume_after_input():
-                            self.set_status("ERROR", "Session bị đóng khi xác thực.")
+                            self.set_status("ERROR", tr('status.closed_auth'))
                             return False
                     else:
                         if not self._user_cancelled:
-                            self.set_status("ERROR", "Người dùng huỷ nhập mã xác thực.")
+                            self.set_status("ERROR", tr('status.code_cancelled'))
                         self._teardown()
                         return False
 
             remaining = int(deadline - time.monotonic())
-            self.set_status("CONNECTING", message or f"Đang kết nối... ({remaining}s)")
+            self.set_status("CONNECTING", message or tr('status.connecting_remaining', p0=remaining))
             time.sleep(CONNECT_POLL_INTERVAL)
 
         self.set_status(
             "ERROR",
-            f"Hết thời gian chờ sau {int(CONNECT_TIMEOUT)} giây.",
+            tr('status.timeout', p0=int(CONNECT_TIMEOUT)),
         )
         self._teardown()
         return False

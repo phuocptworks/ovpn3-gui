@@ -5,6 +5,8 @@ Chỉ dùng Qt 6 (qua qt_compat.py) và giữ nguyên bảng màu dark theme +
 bộ nhận diện OpenVPN chính thức.
 """
 
+from i18n import tr
+
 import math
 import os
 from collections import deque
@@ -52,10 +54,10 @@ def asset(name):
 def format_rate(bytes_per_sec):
     """Định dạng tốc độ từ B/s sang đơn vị hợp lý."""
     if bytes_per_sec < 1024:
-        return f"{bytes_per_sec:.0f} B/s"
+        return tr("traffic.rate_bytes", value=bytes_per_sec)
     if bytes_per_sec < 1024 * 1024:
-        return f"{bytes_per_sec / 1024:.1f} KB/s"
-    return f"{bytes_per_sec / (1024 * 1024):.2f} MB/s"
+        return tr("traffic.rate_kb", value=bytes_per_sec / 1024)
+    return tr("traffic.rate_mb", value=bytes_per_sec / (1024 * 1024))
 
 
 def format_bytes(total_bytes):
@@ -64,10 +66,10 @@ def format_bytes(total_bytes):
     for unit in ("B", "KB", "MB", "GB"):
         if val < 1024.0 or unit == "GB":
             if unit == "B":
-                return f"{val:.0f} B"
-            return f"{val:.1f} {unit}" if unit == "KB" else f"{val:.2f} {unit}"
+                return tr("traffic.bytes", value=val)
+            return tr("traffic.size_kb", value=val, unit=unit) if unit == "KB" else tr("traffic.size_large", value=val, unit=unit)
         val /= 1024.0
-    return "0 B"
+    return tr("traffic.bytes", value=0)
 
 
 class HeaderButton(QPushButton):
@@ -201,7 +203,7 @@ class TrafficGraphWidget(QWidget):
         painter.setFont(QFont("Inter", 9))
         painter.drawText(
             QRectF(0, 0, width, 16), ALIGN_RIGHT,
-            f"Peak {format_rate(peak_kbs * 1024.0)}",
+            tr("traffic.peak", rate=format_rate(peak_kbs * 1024.0)),
         )
 
         if len(self.download_pts) >= 2:
@@ -359,7 +361,7 @@ class BannerWidget(QFrame):
         self.close_btn = QPushButton("✕")
         self.close_btn.setFixedSize(22, 22)
         self.close_btn.setCursor(CURSOR_HAND)
-        self.close_btn.setToolTip("Đóng thông báo")
+        self.close_btn.setToolTip(tr('banner.close'))
         self.close_btn.clicked.connect(self.clear_banner)
 
         layout.addWidget(self.text_lbl, 1)
@@ -495,7 +497,7 @@ class ThemedMessageDialog(BaseDarkDialog):
     }
 
     def __init__(self, parent, title, body, kind="info",
-                 confirm_text="Đóng", cancel_text=None,
+                 confirm_text=None, cancel_text=None,
                  danger=False, default_cancel=False):
         super().__init__(title, parent=parent, min_width=370)
         self._confirmed = False
@@ -546,7 +548,7 @@ class ThemedMessageDialog(BaseDarkDialog):
             if default_cancel:
                 cancel_btn.setDefault(True)
 
-        ok_btn = QPushButton(confirm_text)
+        ok_btn = QPushButton(confirm_text if confirm_text is not None else tr("button.close"))
         ok_btn.setCursor(CURSOR_HAND)
         ok_btn.setObjectName("DangerBtn" if danger else "PrimaryBtn")
         ok_btn.clicked.connect(self._on_confirm)
@@ -562,25 +564,26 @@ class ThemedMessageDialog(BaseDarkDialog):
 
     @classmethod
     def info(cls, parent, title, body):
-        dlg = cls(parent, title, body, kind="info", confirm_text="OK")
+        dlg = cls(parent, title, body, kind="info", confirm_text=tr("button.ok"))
         dlg.exec()
 
     @classmethod
     def warning(cls, parent, title, body):
-        dlg = cls(parent, title, body, kind="warning", confirm_text="OK")
+        dlg = cls(parent, title, body, kind="warning", confirm_text=tr("button.ok"))
         dlg.exec()
 
     @classmethod
     def error(cls, parent, title, body):
-        dlg = cls(parent, title, body, kind="error", confirm_text="Đóng")
+        dlg = cls(parent, title, body, kind="error", confirm_text=tr('button.close'))
         dlg.exec()
 
     @classmethod
-    def confirm(cls, parent, title, body, confirm_text="Xác nhận",
-                cancel_text="Huỷ", danger=False, default_cancel=False):
+    def confirm(cls, parent, title, body, confirm_text=None,
+                cancel_text=None, danger=False, default_cancel=False):
         dlg = cls(
             parent, title, body, kind="question",
-            confirm_text=confirm_text, cancel_text=cancel_text,
+            confirm_text=confirm_text if confirm_text is not None else tr("button.confirm"),
+            cancel_text=cancel_text if cancel_text is not None else tr("button.cancel"),
             danger=danger, default_cancel=default_cancel,
         )
         return dlg.exec() == QDialog.DialogCode.Accepted
@@ -590,7 +593,7 @@ class AboutDialog(BaseDarkDialog):
     """Hộp thoại Về ứng dụng đồng bộ dark theme và logo OpenVPN chuẩn."""
 
     def __init__(self, app_name, version, credit_text, qt_binding, parent=None):
-        super().__init__("Về ứng dụng", parent=parent, min_width=370)
+        super().__init__(tr('about.title'), parent=parent, min_width=370)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 18)
@@ -609,11 +612,11 @@ class AboutDialog(BaseDarkDialog):
 
         title_col = QVBoxLayout()
         title_col.setSpacing(3)
-        name_lbl = QLabel(f"{app_name}  v{version}")
+        name_lbl = QLabel(tr("about.name_version", name=app_name, version=version))
         name_lbl.setStyleSheet(
             f"font-size: 16px; font-weight: bold; color: {COLOR_TEXT};"
         )
-        sub_lbl = QLabel("Client OpenVPN 3 không chính thức cho Linux")
+        sub_lbl = QLabel(tr('about.subtitle'))
         sub_lbl.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED};")
         credit_lbl = QLabel(credit_text)
         credit_lbl.setStyleSheet(f"font-size: 12px; color: {COLOR_ORANGE}; font-weight: 600;")
@@ -631,9 +634,9 @@ class AboutDialog(BaseDarkDialog):
         card_layout.setSpacing(6)
 
         for label_text in (
-            f"Qt binding: {qt_binding}",
-            "Backend: openvpn3 D-Bus API",
-            "Đây là client tự dựng, không phải sản phẩm của OpenVPN Inc.",
+            tr("about.binding", binding=qt_binding),
+            tr("about.backend"),
+            tr('about.disclaimer'),
         ):
             lbl = QLabel(label_text)
             lbl.setWordWrap(True)
@@ -644,7 +647,7 @@ class AboutDialog(BaseDarkDialog):
 
         btn_row = QHBoxLayout()
         btn_row.addStretch()
-        close_btn = QPushButton("Đóng")
+        close_btn = QPushButton(tr('button.close'))
         close_btn.setObjectName("PrimaryBtn")
         close_btn.setCursor(CURSOR_HAND)
         close_btn.clicked.connect(self.accept)
@@ -656,13 +659,13 @@ class HelpDialog(BaseDarkDialog):
     """Hộp thoại Trợ giúp có bố cục rõ ràng và badge trạng thái keyring."""
 
     def __init__(self, keyring_ok, keyring_detail, parent=None):
-        super().__init__("Trợ giúp", parent=parent, min_width=400)
+        super().__init__(tr('help.title'), parent=parent, min_width=400)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 18)
         root.setSpacing(14)
 
-        heading = QLabel("Hướng dẫn sử dụng nhanh")
+        heading = QLabel(tr('help.heading'))
         heading.setStyleSheet(
             f"font-size: 15px; font-weight: bold; color: {COLOR_TEXT};"
         )
@@ -675,16 +678,16 @@ class HelpDialog(BaseDarkDialog):
         steps_layout.setSpacing(8)
 
         for idx, text in enumerate((
-            "Bấm '+ Import' hoặc kéo thả file .ovpn vào cửa sổ.",
-            "Chọn profile, nhập Username / Password (nếu profile yêu cầu).",
-            "Bấm Connect. Nếu bật 2FA/OTP, hộp thoại nhập mã sẽ hiện khi kết nối.",
+            tr('help.import'),
+            tr('help.credentials'),
+            tr('help.connect'),
         ), start=1):
-            row = QLabel(f"{idx}.  {text}")
+            row = QLabel(tr("help.step", index=idx, text=text))
             row.setWordWrap(True)
             row.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT};")
             steps_layout.addWidget(row)
 
-        tip = QLabel("Mẹo: Đóng cửa sổ (X) để thu gọn xuống system tray, VPN vẫn chạy nền.")
+        tip = QLabel(tr('help.tray'))
         tip.setWordWrap(True)
         tip.setStyleSheet(f"font-size: 11px; color: {COLOR_TEXT_DIM};")
         steps_layout.addWidget(tip)
@@ -695,12 +698,11 @@ class HelpDialog(BaseDarkDialog):
         status_frame.setObjectName("KeyringStatusFrame")
         if keyring_ok:
             bg, border, fg = "#102820", "#1E6F50", "#6EE7B7"
-            msg = f"Bảo mật mật khẩu: Đang lưu an toàn trong keyring ({keyring_detail})."
+            msg = tr('help.keyring_ok', p0=keyring_detail)
         else:
             bg, border, fg = "#2D2114", "#7A4A20", "#F5C08A"
             msg = (
-                "Cảnh báo: Không dùng được keyring nên mật khẩu tạm lưu dạng "
-                f"văn bản thường ({keyring_detail})."
+                tr('help.keyring_unavailable', p0=keyring_detail)
             )
         status_frame.setStyleSheet(
             f"#KeyringStatusFrame {{ background-color: {bg}; border: 1px solid {border}; border-radius: 10px; }}"
@@ -715,7 +717,7 @@ class HelpDialog(BaseDarkDialog):
 
         btn_row = QHBoxLayout()
         btn_row.addStretch()
-        close_btn = QPushButton("Đã hiểu")
+        close_btn = QPushButton(tr('button.understood'))
         close_btn.setObjectName("PrimaryBtn")
         close_btn.setCursor(CURSOR_HAND)
         close_btn.clicked.connect(self.accept)
@@ -727,29 +729,28 @@ class CompressionDialog(BaseDarkDialog):
     """Hộp thoại chọn chế độ allow-compression cho profile."""
 
     OPTIONS = (
-        ("no", "no — Tắt nén (mặc định)",
-         "An toàn nhất theo chuẩn OpenVPN 3, dùng cho server hiện đại."),
-        ("asym", "asym — Chỉ nhận nén từ server (khuyến nghị)",
-         "Sửa lỗi Compression Error trên server cũ mà vẫn phòng VORACLE."),
-        ("yes", "yes — Nén 2 chiều",
-         "Chỉ chọn nếu asym vẫn không kết nối được."),
+        ("no", 'compression.no_label',
+         'compression.no_help'),
+        ("asym", 'compression.asym_label',
+         'compression.asym_help'),
+        ("yes", 'compression.yes_label',
+         'compression.yes_help'),
     )
 
     def __init__(self, profile, current_mode, parent=None):
-        super().__init__("Chế độ nén", parent=parent, min_width=400)
+        super().__init__(tr('compression.title'), parent=parent, min_width=400)
         self.selected_mode = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 18, 20, 18)
         root.setSpacing(12)
 
-        title = QLabel(f"Chế độ nén cho '{profile}'")
+        title = QLabel(tr('compression.profile_title', p0=profile))
         title.setStyleSheet(
             f"font-size: 15px; font-weight: bold; color: {COLOR_TEXT};"
         )
         subtitle = QLabel(
-            f"Đang cấu hình: {current_mode or 'no (mặc định)'}\n"
-            "OpenVPN 3 chặn nén mặc định để tránh lỗ hổng VORACLE."
+            tr('compression.explanation', p0=current_mode or tr("compression.default"))
         )
         subtitle.setWordWrap(True)
         subtitle.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED};")
@@ -769,7 +770,7 @@ class CompressionDialog(BaseDarkDialog):
             c_layout.setContentsMargins(12, 10, 12, 10)
             c_layout.setSpacing(3)
 
-            radio = QRadioButton(label)
+            radio = QRadioButton(tr(label))
             radio.setCursor(CURSOR_HAND)
             radio.setStyleSheet(
                 f"font-size: 13px; font-weight: bold; color: {COLOR_TEXT};"
@@ -779,7 +780,7 @@ class CompressionDialog(BaseDarkDialog):
             self._group.addButton(radio)
             self._radios[mode] = radio
 
-            desc_lbl = QLabel(desc)
+            desc_lbl = QLabel(tr(desc))
             desc_lbl.setWordWrap(True)
             desc_lbl.setStyleSheet(
                 f"font-size: 11px; color: {COLOR_TEXT_MUTED}; padding-left: 22px;"
@@ -792,11 +793,11 @@ class CompressionDialog(BaseDarkDialog):
         btn_row.setSpacing(10)
         btn_row.addStretch()
 
-        cancel_btn = QPushButton("Huỷ")
+        cancel_btn = QPushButton(tr('button.cancel'))
         cancel_btn.setCursor(CURSOR_HAND)
         cancel_btn.clicked.connect(self.reject)
 
-        apply_btn = QPushButton("Áp dụng")
+        apply_btn = QPushButton(tr('button.apply'))
         apply_btn.setObjectName("PrimaryBtn")
         apply_btn.setCursor(CURSOR_HAND)
         apply_btn.setDefault(True)
@@ -818,20 +819,20 @@ class ChallengeDialog(BaseDarkDialog):
     """Hộp thoại nhập mã xác thực bổ sung (OTP / dynamic challenge)."""
 
     def __init__(self, label, visible, parent=None):
-        super().__init__("Xác thực bổ sung", parent=parent, min_width=360)
+        super().__init__(tr('challenge.title'), parent=parent, min_width=360)
         self._visible_input = bool(visible)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
 
-        heading = QLabel("Yêu cầu xác thực")
+        heading = QLabel(tr('challenge.heading'))
         heading.setStyleSheet(
             f"font-size: 15px; font-weight: bold; color: {COLOR_TEXT};"
         )
         layout.addWidget(heading)
 
-        prompt = QLabel(label or "Nhập mã xác thực:")
+        prompt = QLabel(label or tr('challenge.prompt'))
         prompt.setWordWrap(True)
         prompt.setStyleSheet(f"font-size: 13px; color: {COLOR_TEXT_MUTED};")
         layout.addWidget(prompt)
@@ -840,7 +841,7 @@ class ChallengeDialog(BaseDarkDialog):
         input_row.setSpacing(8)
         self.input = QLineEdit()
         self.input.setFixedHeight(40)
-        self.input.setPlaceholderText("Nhập mã xác thực...")
+        self.input.setPlaceholderText(tr('challenge.placeholder'))
         self.input.setEchoMode(ECHO_NORMAL if visible else ECHO_PASSWORD)
         self.input.returnPressed.connect(self.accept)
         input_row.addWidget(self.input, 1)
@@ -849,7 +850,7 @@ class ChallengeDialog(BaseDarkDialog):
             self._eye_btn = QPushButton()
             self._eye_btn.setFixedSize(40, 40)
             self._eye_btn.setCursor(CURSOR_HAND)
-            self._eye_btn.setToolTip("Hiện / ẩn nội dung")
+            self._eye_btn.setToolTip(tr('challenge.toggle'))
             self._eye_btn.clicked.connect(self._toggle_mask)
             self._update_eye()
             input_row.addWidget(self._eye_btn)
@@ -860,11 +861,11 @@ class ChallengeDialog(BaseDarkDialog):
         btn_row.setSpacing(10)
         btn_row.addStretch()
 
-        cancel_btn = QPushButton("Huỷ")
+        cancel_btn = QPushButton(tr('button.cancel'))
         cancel_btn.setCursor(CURSOR_HAND)
         cancel_btn.clicked.connect(self.reject)
 
-        ok_btn = QPushButton("Xác nhận")
+        ok_btn = QPushButton(tr('button.confirm'))
         ok_btn.setObjectName("PrimaryBtn")
         ok_btn.setCursor(CURSOR_HAND)
         ok_btn.setDefault(True)

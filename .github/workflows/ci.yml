@@ -1,0 +1,20 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-dbus python3-gi python3-pyqt6 python3-pyqt6.qtsvg python3-keyring
+      - name: Check Python syntax
+        run: python3 -m py_compile *.py
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v

@@ -10,6 +10,8 @@ config_store sẽ giữ nguyên cách cũ nhưng hiện cảnh báo lên UI, ch�
 âm thầm làm mất mật khẩu của người dùng.
 """
 
+from i18n import tr
+
 KEYRING_SERVICE = "openvpn3-gui"
 
 # Tên backend cho biết keyring không dùng được
@@ -26,26 +28,24 @@ class SecretStore:
             import keyring
         except ImportError:
             self.error = (
-                "Chưa cài thư viện keyring. "
-                "Chạy: pip install --user keyring"
+                tr('keyring.missing')
             )
             return
         except Exception as exc:
-            self.error = f"Lỗi import keyring: {exc}"
+            self.error = tr('keyring.import_failed', p0=exc)
             return
 
         try:
             backend = keyring.get_keyring()
             self.backend_name = backend.__class__.__name__
         except Exception as exc:
-            self.error = f"Không lấy được keyring backend: {exc}"
+            self.error = tr('keyring.backend_failed', p0=exc)
             return
 
         lowered = self.backend_name.lower()
         if any(dead in lowered for dead in _DEAD_BACKENDS):
             self.error = (
-                f"Không có keyring backend khả dụng ({self.backend_name}). "
-                "Cần gnome-keyring hoặc kwallet đang chạy."
+                tr('keyring.no_backend', p0=self.backend_name)
             )
             return
 
@@ -61,7 +61,7 @@ class SecretStore:
         try:
             return self._keyring.get_password(KEYRING_SERVICE, profile_name) or ""
         except Exception as exc:
-            self.error = f"Đọc keyring thất bại: {exc}"
+            self.error = tr('keyring.read_failed', p0=exc)
             return ""
 
     def set_password(self, profile_name, password):
@@ -74,7 +74,7 @@ class SecretStore:
                 self.delete_password(profile_name)
             return True
         except Exception as exc:
-            self.error = f"Ghi keyring thất bại: {exc}"
+            self.error = tr('keyring.write_failed', p0=exc)
             return False
 
     def delete_password(self, profile_name):

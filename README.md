@@ -1,276 +1,196 @@
 # ovpn3 GUI
 
+[Tiếng Việt](README.vi.md)
+
 <img src="assets/app-icon/openvpn3-gui-128.png" width="64" alt="ovpn3 GUI icon">
 
-A small desktop GUI for **openvpn3** on Linux (Ubuntu 24.04, GNOME). It talks to
-`openvpn3-client` through its D-Bus API: import `.ovpn` profiles, connect with
-username/password and OTP, see live traffic, and keep the VPN in the system tray.
-Passwords are stored only in the system keyring. The UI is currently in Vietnamese.
+A small Linux desktop client for **openvpn3-client**, built with Qt 6. Import
+`.ovpn` profiles, connect with username/password or certificates, answer OTP
+challenges, view live traffic, and keep the VPN in the system tray. The app uses
+the OpenVPN 3 D-Bus API for sessions and the CLI for some profile operations.
 
-GUI cho **openvpn3** trên Linux. App giao tiếp với `openvpn3-client` qua D-Bus API,
-không gọi lệnh CLI để kết nối.
+The interface supports English and Vietnamese. This project is **not affiliated
+with OpenVPN Inc.** OpenVPN is a trademark of OpenVPN Inc.
 
-Đây **không phải** sản phẩm của OpenVPN Inc. OpenVPN là nhãn hiệu của OpenVPN Inc.
+### Requirements
 
----
+- **System:** Ubuntu 24.04 LTS; a graphical desktop session. A system tray is useful for background operation.
+- **VPN backend:** `openvpn3-client` from the OpenVPN package repository, configured for your Ubuntu release. Verify it with `openvpn3 version`.
+- **Desktop libraries:** Python 3.12+, PyQt6 with Qt SVG, D-Bus, PyGObject, and a Secret Service keyring such as GNOME Keyring. The `.deb` declares these dependencies.
 
-## Cài đặt
+### Install a release
 
-### Yêu cầu
-
-- Ubuntu 24.04 LTS (amd64)
-- `openvpn3-client` từ apt repo chính thức của OpenVPN
-
-### Bước 1 — cài openvpn3-client
-
-Bỏ qua bước này nếu máy đã có `openvpn3`. Script kiểm tra trước, đã có thì
-nó chỉ báo rồi thoát, chạy lại nhiều lần không sao.
-
-```bash
-sudo ./setup-openvpn3-repo.sh
-```
-
-### Bước 2 — cài app
+Install `openvpn3-client` using OpenVPN's Linux installation instructions first.
+Download the `.deb` from [GitHub Releases](https://github.com/phuocptworks/ovpn3-gui/releases),
+then install it from the download directory:
 
 ```bash
 sudo apt install ./openvpn3-gui_1.3.0_all.deb
 ```
 
-`apt` sẽ tự kéo về các thư viện cần thiết. Nếu nó báo thiếu `openvpn3-client`
-thì nghĩa là bước 1 chưa chạy.
+Open **ovpn3 GUI** from Activities, or run `openvpn3-gui`. The application runs
+as your desktop user; do not launch it with sudo.
 
-### Bước 3 — mở app
+### Run from source
 
-Tìm **ovpn3 GUI** trong Activities, hoặc chạy `openvpn3-gui` ở terminal.
+After configuring the OpenVPN repository, install the dependencies and clone:
 
----
+```bash
+sudo apt install openvpn3-client python3-pyqt6 python3-pyqt6.qtsvg \
+  python3-dbus python3-gi python3-keyring python3-secretstorage \
+  libxcb-cursor0 qt6-gtk-platformtheme gnome-keyring
+git clone https://github.com/phuocptworks/ovpn3-gui.git
+cd ovpn3-gui
+OPENVPN3_GUI_QT_BINDING=pyqt6 python3 main.py
+```
 
-## Sử dụng
+For a desktop launcher and the `openvpn3-gui` command:
 
-1. Bấm **+ Import** (hoặc kéo thả file `.ovpn` thẳng vào cửa sổ, hoặc `Ctrl+I`)
-2. Chọn profile trong danh sách, nhập Username / Password (profile cert-only tự bỏ qua bước nhập mật khẩu)
-3. Bấm **Connect**
+```bash
+./install_launcher.sh
+```
 
-Tick **Lưu Username và Password** thì mật khẩu được ghi vào keyring hệ thống
-(gnome-keyring), không phải file text. Không có keyring thì app chỉ nhớ username.
+Ensure `~/.local/bin` is in your `PATH`, including the desktop session's `PATH`,
+before enabling start at login. Keep the source checkout in place after
+installing its launcher. PySide6 is also supported; the `.deb` uses PyQt6.
 
-Nếu server bật xác thực 2 lớp, một hộp thoại nhập mã sẽ hiện trong lúc kết nối.
+### Usage
 
-Bấm dấu **X** để thu app xuống system tray, VPN vẫn chạy. Muốn thoát hẳn thì
-dùng menu ☰ → **Thoát**, hoặc chuột phải icon tray → **Thoát**.
+1. Click **+ Import**, drop an `.ovpn` file into the window, or press `Ctrl+I`.
+2. Select a profile and enter credentials if required. Certificate-only profiles skip the password form; **Enter credentials** overrides that choice when needed.
+3. Click **Connect**. If the server requests OTP or another challenge, complete the dialog.
+4. Click **Disconnect** to stop the VPN. Enter in the password field only connects.
 
-Icon tray đổi màu theo trạng thái: xanh = đã kết nối, vàng = đang kết nối,
-xám = chưa kết nối, đỏ = lỗi.
+Close the window to keep the app in the tray. **Quit** stops the GUI; an established VPN session
+continues under openvpn3-client. Opening the app again adopts an existing
+session for the selected profile. A second launch raises the existing window.
 
-### Menu ☰
+Tray colors indicate connected (green), connecting (amber), disconnected (gray),
+or error (red). The graph shows live rates and session totals. Use **Copy** or
+menu ☰ → **Copy log** (`Ctrl+Shift+C`) to copy logs: all saved usernames and the
+current input username are replaced with `***`, case-insensitively. The on-screen
+log is unchanged. Raw openvpn3 messages retain their original language. Review
+copied logs before sharing: this feature masks known usernames, not every
+possible sensitive value.
 
-| Mục | Tác dụng |
+Menu ☰ also reloads profiles (`Ctrl+R`), forgets saved credentials, deletes a
+profile, and opens About. Deletion requires confirmation and a disconnected
+profile; it also forgets credentials but keeps the original `.ovpn` file.
+`Ctrl+L` collapses logs; `Ctrl+Q` quits.
+
+### Language and start at login
+
+Use ☰ → **Language / Ngôn ngữ** → **English** or **Tiếng Việt**, then restart
+the app. Without a saved choice, the first nonempty variable among `LANGUAGE`,
+`LC_ALL`, `LC_MESSAGES`, and `LANG` selects Vietnamese when it starts with `vi`;
+otherwise English is used. Missing translations fall back to English.
+
+Enable ☰ → **Start at login** to create
+`$XDG_CONFIG_HOME/autostart/openvpn3-gui.desktop` (default:
+`~/.config/autostart/openvpn3-gui.desktop`). Disable it to remove the entry.
+It runs `openvpn3-gui --minimized`: the window stays hidden when a system tray
+is available, and opens normally otherwise. You can use the same flag manually.
+This starts the GUI; it does not automatically connect a VPN.
+
+### Compatibility and security
+
+**Automatically adapt profiles** is enabled by default. Before connecting,
+profiles containing `comp-lzo` or `compress` can receive the override
+`allow-compression=asym`, which permits receiving compressed server data without
+compressing outgoing traffic. The compression dialog also offers `no` and `yes`;
+use `yes` only when required by your server and after considering compression risks.
+
+Legacy encryption, legacy certificates, and TLS 1.0 require explicit opt-in via
+☰ → **Allow weaker security for compatibility** (off by default). The app logs
+and displays the requested override instead of enabling it without permission.
+Automatic retries are limited to two. Overrides persist in the OpenVPN profile;
+disabling automatic adaptation does not remove existing overrides. A retry with
+OTP requires a new code. Prefer updating the server's security configuration.
+
+### Password and configuration storage
+
+| Data | Location |
 |---|---|
-| Import profile (.ovpn)... | Nạp file profile mới |
-| Tải lại danh sách profile | Quét lại các profile đã import |
-| Xoá thông tin đăng nhập đã lưu | Xoá username/mật khẩu của profile đang chọn, giữ lại profile |
-| **Xoá profile này...** | Xoá hẳn profile khỏi openvpn3 |
-| **Tự động tương thích profile** | Bật/tắt việc app tự sửa cấu hình cho profile cũ. Mặc định **BẬT** |
-| Chế độ nén cho profile này... | Đặt tay `allow-compression` = no / asym / yes |
-| Sao chép log | Copy toàn bộ log ra clipboard |
-| Về ứng dụng | Số phiên bản, binding Qt đang dùng |
-| Thoát | Đóng hẳn app (VPN vẫn tiếp tục chạy) |
+| Usernames, remembered profile, language, compatibility preferences | `$XDG_CONFIG_HOME/openvpn3-gui/config.json`, default `~/.config/openvpn3-gui/config.json`; mode 0600 |
+| Passwords | System keyring, service `openvpn3-gui`, keyed by profile name |
+| Imported VPN profiles and overrides | Managed by openvpn3-client |
+| Start-at-login entry | `$XDG_CONFIG_HOME/autostart/openvpn3-gui.desktop` |
 
-**Xoá profile** có xác nhận trước, mặc định là No. Nó xoá luôn thông tin đăng
-nhập đã lưu, nhưng **không** xoá file `.ovpn` gốc trên máy — muốn dùng lại thì
-Import lại là được. Không xoá được profile đang có session VPN: app sẽ báo và
-yêu cầu Disconnect trước.
+**Remember username and password** saves the password only when a keyring is
+available; otherwise only the username is remembered. Old plaintext passwords
+are migrated to the keyring when possible. If migration fails, legacy entries
+are retained and a warning identifies affected profiles. Forget saved credentials
+through the menu to remove an entry from the app configuration and keyring.
 
----
-
-## Tự động tương thích profile cũ
-
-Nhiều server OpenVPN 2.x còn dùng cấu hình cũ mà OpenVPN 3 chặn
-theo mặc định. Triệu chứng kinh điển: nhập đúng mật khẩu, log báo `Connected:`
-rồi **ngay giây đó** rơi ra với dòng
-`Compression Error: server pushed compression settings that are not allowed`.
-
-App **tự xử lý lỗi nén**. Trước khi mở session nó đọc nội dung profile,
-thấy `comp-lzo` / `compress` là tự đặt `allow-compression=asym`.
-
-Nếu vẫn fail vì lý do làm **hạ mức bảo mật** (thuật toán cũ, certificate chuẩn
-cũ, TLS 1.0), app **không tự sửa** mà ghi rõ trong log và banner cần override
-nào. Chỉ khi anh/chị bật menu ☰ → **Cho phép hạ bảo mật khi tương thích**
-(mặc định **TẮT**) thì app mới tự đặt override đó và kết nối lại, tối đa 2 lần.
-Override được lưu vào profile trong openvpn3.
-
-Sau khi sửa, app hiện thông báo tray + một dòng banner nói rõ đã bật gì. Không
-có dialog nào chặn giữa đường.
-
-Vì sao sửa **trước** chứ không phải sau khi lỗi: profile có OTP mà retry sau
-khi fail thì phải gõ OTP lần thứ hai.
-
-`asym` nghĩa là chỉ **nhận** dữ liệu nén từ server, client không tự nén. Cách
-này vẫn bịt lỗ hổng VORACLE (tấn công đó cần chính client nén dữ liệu của nó),
-nên an toàn hơn `yes`.
-
-Muốn tắt: menu ☰ → bỏ tick **Tự động tương thích profile**. Lựa chọn được ghi
-vào `settings.auto_compat` trong file cấu hình.
-
----
-
-## Những điều nên biết
-
-**Thoát app không ngắt VPN.** Session do `openvpn3-client` quản lý ở tầng hệ
-thống, không phụ thuộc app. Đóng app xong VPN vẫn chạy; mở app lại nó tự nhận
-lại session đang chạy và tiếp tục hiển thị đúng thời gian kết nối.
-
-**App không cần sudo.** openvpn3 chạy service riêng dưới user hệ thống
-`_openvpn`, D-Bus cho phép mọi user local gọi. Chỉ cần sudo hai lần lúc cài:
-cài `openvpn3-client` và cài file `.deb`.
-
-**Chỉ mở được một cửa sổ.** Bấm launcher lần thứ hai sẽ đưa cửa sổ đang mở lên
-trước, không mở thêm app mới.
-
-**Enter trong ô mật khẩu chỉ để kết nối.** Không bao giờ ngắt kết nối. Muốn
-ngắt phải bấm nút Disconnect.
-
-**Log là log gốc của openvpn3**, không phải app tự sinh, nên dán log đi hỏi ai
-cũng đọc được.
-
-**Hạn chế đã biết:** app chỉ dò session đang chạy lúc khởi động. Nếu VPN được
-bật từ chỗ khác (`openvpn3 session-start` ở terminal) trong lúc app đang mở,
-app sẽ không nhận ra và vẫn hiện Disconnected. Đóng mở lại app là xong.
-
----
-
-## Mật khẩu được lưu ở đâu
-
-| Dữ liệu | Vị trí |
-|---|---|
-| Username, profile chọn lần cuối, `auto_compat` | `~/.config/openvpn3-gui/config.json` (quyền 0600) |
-| Mật khẩu | Keyring hệ thống, service `openvpn3-gui` |
-
-Xoá thông tin đăng nhập đã lưu: menu ☰ → **Xoá thông tin đăng nhập đã lưu**.
-
-Gỡ app bằng `apt remove` **không** xoá hai thứ trên, để cài lại không mất
-thông tin. Muốn xoá sạch thì tự xoá thư mục config và mục keyring.
-
----
-
-## Xử lý sự cố
-
-**Kết nối được vài giây rồi rơi, log có `Compression Error`**
-
-Nghĩa là tính năng tự tương thích đang bị tắt. Bật lại ở menu ☰, hoặc sửa tay:
-
-```bash
-openvpn3 config-manage --config <tên-profile> --allow-compression asym
-```
-
-**Profile chạy được bằng `sudo openvpn --config x.ovpn` nhưng app không thấy**
-
-Máy có hai chương trình khác nhau: `openvpn` 2.x (`/usr/sbin/openvpn`, cần
-sudo) và `openvpn3` (app dùng cái này). Profile chạy bằng lệnh trên là **chưa
-từng được import vào openvpn3**. Cách chữa: Import nó vào app.
-
-**App không mở, terminal báo lỗi Qt platform plugin "xcb"**
-
-```bash
-sudo apt install --reinstall libxcb-cursor0
-```
-
-**Hộp thoại chọn file trông cũ kiểu Windows XP**
-
-Thiếu platformtheme của GTK:
-
-```bash
-sudo apt install qt6-gtk-platformtheme
-```
-
-**Không lưu được mật khẩu, app báo keyring không dùng được**
-
-gnome-keyring chưa chạy hoặc chưa mở khoá:
-
-```bash
-sudo apt install gnome-keyring
-```
-
-Đăng xuất rồi đăng nhập lại.
-
-**Danh sách profile trống dù đã import**
-
-Kiểm tra `openvpn3-client` có hoạt động:
-
-```bash
-openvpn3 configs-list
-openvpn3 version
-```
-
-**Xem log chi tiết**
-
-Chạy từ terminal để thấy thông báo lỗi:
-
-```bash
-openvpn3-gui
-```
-
----
-
-## Gỡ cài đặt
+Removing the package retains configuration, keyring entries, and the per-user
+autostart file. Disable start at login before uninstalling if you enabled it.
 
 ```bash
 sudo apt remove openvpn3-gui
 ```
 
----
+### Troubleshooting
 
-## Dành cho người bảo trì
+| Symptom | Check or action |
+|---|---|
+| `Compression Error` after connecting | Inspect the log and automatic compatibility setting; confirm the server's compression requirements. Manual override: `openvpn3 config-manage --config PROFILE --allow-compression asym`. |
+| A profile works with OpenVPN 2.x but is missing here | Import its `.ovpn` file into openvpn3; OpenVPN 2.x and OpenVPN 3 do not share imported profiles. |
+| Qt cannot load the `xcb` plugin | Install or reinstall `libxcb-cursor0`. |
+| File chooser looks inconsistent | Install `qt6-gtk-platformtheme` on GNOME. |
+| Password is not remembered | Ensure GNOME Keyring or another Secret Service backend is running and unlocked; sign out and back in after installing it. |
+| Profile list is empty | Run `openvpn3 configs-list` and `openvpn3 version`; inspect terminal output from `openvpn3-gui`. |
+| App does not start at login | Check the autostart file, that `openvpn3-gui` is in the desktop session's `PATH`, and that autostart is supported by the desktop. |
 
-### Đóng gói lại
+Known limitation: sessions started elsewhere after this GUI has opened are not
+automatically discovered. Reopen the app to adopt the selected profile's session.
 
-Số phiên bản lấy từ `APP_VERSION` trong `main.py` — **sửa một chỗ đó là đủ**.
+### Maintainers
+
+`APP_VERSION` in `main.py` is the version source. Build with:
 
 ```bash
-./packaging/build-deb.sh                   # dùng APP_VERSION trong main.py
-VERSION=1.3.0 ./packaging/build-deb.sh     # ghi đè khi cần
+./packaging/build-deb.sh
+dpkg-deb -c dist/openvpn3-gui_1.3.0_all.deb
 ```
 
-Kết quả ở `dist/openvpn3-gui_<version>_all.deb`.
+The package includes `i18n.py`, `textutil.py`, and both JSON translation catalogs.
 
-### Cấu trúc mã nguồn
-
-| File | Vai trò |
+| File | Responsibility |
 |---|---|
-| `qt_compat.py` | Lớp tương thích Qt6 — PySide6 hoặc PyQt6. Mọi module khác chỉ import từ đây |
-| `secret_store.py` | Bọc keyring hệ thống |
-| `config_store.py` | Cấu hình JSON, tự migrate mật khẩu plaintext của bản cũ sang keyring |
-| `openvpn_wrapper.py` | D-Bus API, worker thread (connect / disconnect / monitor), pre-flight + reactive compat |
-| `ui_widgets.py` | Widget vẽ tay: đồ thị traffic, card, icon trạng thái |
-| `main.py` | Cửa sổ chính, tray, signal bridge, dialog 2FA, chặn nhiều instance. Giữ `APP_VERSION` |
+| `main.py` | Window, tray, single-instance IPC, settings, autostart, signal bridge |
+| `ui_widgets.py` | Widgets and themed dialogs |
+| `openvpn_wrapper.py` | D-Bus sessions, worker threads, profile operations and compatibility |
+| `config_store.py`, `secret_store.py` | JSON configuration and system keyring |
+| `i18n.py`, `i18n/en.json`, `i18n/vi.json` | Flat dotted translation keys, `str.format` placeholders, English fallback |
+| `textutil.py` | Qt-independent username masking |
+| `qt_compat.py` | PySide6 / PyQt6 imports and Qt enums |
 
-Ghim binding Qt khi cần thử: `OPENVPN3_GUI_QT_BINDING=pyqt6` hoặc `pyside6`.
+Add every user-facing message to both JSON catalogs. Resolve translations inside
+widget construction or at display time, rather than in module-level constants.
+The language is fixed for the running UI; selecting a language saves it for the
+next launch. Do not translate raw openvpn3 logs or directive names.
 
-### Những cái bẫy đã gặp, đừng lặp lại
+```bash
+python3 -P -m py_compile main.py ui_widgets.py openvpn_wrapper.py config_store.py secret_store.py i18n.py
+PYTHONPATH="$PWD" python3 -P -m unittest discover -s tests -v
+```
 
-1. **`LD_LIBRARY_PATH` gán trong Python là vô nghĩa.** Dynamic loader chỉ đọc
-   biến này lúc process khởi động. Muốn có tác dụng phải `os.execv()` lại
-   process. Nếu không, plugin xcb của Qt6 fail và app âm thầm rơi xuống Qt5.
-2. **QSS không có selector thì cascade xuống mọi widget con.** Đặt
-   `background-color` trần trên container làm mọi `QLabel` con vẽ nền đó, tạo
-   các ô chữ nhật lệch màu. Luôn dùng `#objectName { ... }`.
-3. **Ký tự `&` trong text Qt là mnemonic**, hiện thành gạch chân chữ kế tiếp.
-   Dùng `&&` hoặc tránh hẳn.
-4. **Sau `ProvideInput()` phải `Ready()` rồi mới `Connect()`.** Gọi `Connect()`
-   khi session chưa Ready thì lệnh bị bỏ qua im lặng, session treo tới hết
-   timeout rồi rơi vào `AUTH_FAILED`.
-5. **Enum `LogCategory` của openvpn3 xếp tăng dần** (`DEBUG=1 … INFO=4,
-   WARN=5, ERROR=6`). Map ngược sẽ gắn nhãn `[WARN]` cho mọi dòng info.
-6. **Sửa override phải làm trước khi mở session**, không phải sau khi fail —
-   nếu không, profile có OTP bắt user gõ OTP hai lần.
-7. **`returnPressed` ở ô mật khẩu không được nối vào hàm toggle
-   connect/disconnect** — cửa sổ giành focus rồi user bấm Enter là ngắt VPN
-   đang chạy.
+The explicit `PYTHONPATH` makes local modules importable with Python's safe-path
+flag (`-P`). Tests validate catalog parity, placeholders, literal keys, Vietnamese
+literals in the translated app modules, masking, configuration, and compatibility.
+Use a temporary `XDG_CONFIG_HOME` for smoke tests to isolate user settings.
 
----
+Maintenance pitfalls: `LD_LIBRARY_PATH` takes effect at process startup, so the
+bundled-library fallback re-executes Python. Call `Ready()` after `ProvideInput()`
+before `Connect()`. Keep D-Bus operations out of the UI thread, preserve OpenVPN
+log-category ordering, and avoid connecting password Enter to a disconnect toggle.
+The launcher passes `-name openvpn3-gui` for GNOME window/icon matching.
 
-## Giấy phép
+### License and credits
 
-- Mã nguồn: [MIT](LICENSE), Copyright (c) 2026 phuocptworks.
-- Font Inter (`assets/fonts/`): SIL Open Font License 1.1.
-- Icon menu, help, eye, cloud, download, upload (`assets/*.svg`): Feather Icons, MIT.
+- **Application:** [MIT](LICENSE), Copyright (c) 2026 phuocptworks.
+- **Inter fonts:** SIL Open Font License 1.1; see `assets/fonts/Inter-LICENSE.txt`.
+- **Feather icons:** MIT; used for menu, help, eye, cloud, download and upload icons.
+- **App icon:** Custom artwork for ovpn3 GUI.
+
+This independent project is not affiliated with OpenVPN Inc.
