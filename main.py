@@ -109,7 +109,7 @@ APP_NAME = "ovpn3 GUI"
 
 # Nguồn sự thật duy nhất cho số phiên bản. packaging/build-deb.sh đọc
 # chính dòng này để đặt Version trong file .deb, khỏi lệch hai chỗ.
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.0.0"
 
 # Phải khớp tên file .desktop (openvpn3-gui.desktop) để GNOME nhận đúng icon
 # trên dock/taskbar. Qt dùng giá trị này làm WM_CLASS instance.

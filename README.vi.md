@@ -25,7 +25,7 @@ từ [GitHub Releases](https://github.com/phuocptworks/ovpn3-gui/releases), rồ
 chạy trong thư mục chứa file:
 
 ```bash
-sudo apt install ./openvpn3-gui_1.3.0_all.deb
+sudo apt install ./openvpn3-gui_1.0.0_all.deb
 ```
 
 Mở **ovpn3 GUI** trong Activities hoặc chạy `openvpn3-gui`. App chạy bằng tài

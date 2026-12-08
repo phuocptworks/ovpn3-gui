@@ -25,7 +25,7 @@ Download the `.deb` from [GitHub Releases](https://github.com/phuocptworks/ovpn3
 then install it from the download directory:
 
 ```bash
-sudo apt install ./openvpn3-gui_1.3.0_all.deb
+sudo apt install ./openvpn3-gui_1.0.0_all.deb
 ```
 
 Open **ovpn3 GUI** from Activities, or run `openvpn3-gui`. The application runs
@@ -150,7 +150,7 @@ automatically discovered. Reopen the app to adopt the selected profile's session
 
 ```bash
 ./packaging/build-deb.sh
-dpkg-deb -c dist/openvpn3-gui_1.3.0_all.deb
+dpkg-deb -c dist/openvpn3-gui_1.0.0_all.deb
 ```
 
 The package includes `i18n.py`, `textutil.py`, and both JSON translation catalogs.
