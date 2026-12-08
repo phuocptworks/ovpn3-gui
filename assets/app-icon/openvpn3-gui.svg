@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- ovpn3 GUI: [•] = lớp GUI bọc lấy kết nối openvpn3 -->
+  <rect width="128" height="128" rx="28" fill="#161B22"/>
+  <path d="M44 34H34V94H44M84 34H94V94H84" fill="none" stroke="#F0EEE9" stroke-width="9" stroke-linecap="square" stroke-linejoin="miter"/>
+  <circle cx="64" cy="64" r="22" fill="none" stroke="#14BA52" stroke-width="2" opacity="0.35"/>
+  <circle cx="64" cy="64" r="10" fill="#14BA52"/>
+</svg>

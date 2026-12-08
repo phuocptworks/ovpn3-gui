@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.deb
+*.zip
+backup_*/
+_review/
+Claude outputs/
+lib/
+assets/tray/
