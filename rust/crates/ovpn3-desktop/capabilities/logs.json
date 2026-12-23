@@ -1,0 +1,13 @@
+{
+  "identifier": "logs",
+  "windows": [
+    "logs"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-get-logs",
+    "allow-export-logs-text",
+    "allow-clear-logs"
+  ]
+}

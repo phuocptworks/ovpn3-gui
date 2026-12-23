@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-web-auth"
+description = "Enables the open_web_auth command without any pre-configured scope."
+commands.allow = ["open_web_auth"]
+
+[[permission]]
+identifier = "deny-open-web-auth"
+description = "Denies the open_web_auth command without any pre-configured scope."
+commands.deny = ["open_web_auth"]

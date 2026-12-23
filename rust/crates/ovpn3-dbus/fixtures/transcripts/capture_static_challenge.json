@@ -1,0 +1,181 @@
+{
+  "source": "CAPTURED",
+  "openvpn3_version": "27.2-1+1.1",
+  "captured_at": "2026-12-21T15:21:28+0700",
+  "scenario": "single_use_tcp_127_0_0_1_auth_user_pass_static_challenge",
+  "configmgr_cold_start_unknown_method_race": true,
+  "unverified_flows": [
+    "CHALLENGE_DYNAMIC",
+    "CHALLENGE_AUTH_PENDING",
+    "OPEN_URL"
+  ],
+  "events": [
+    {
+      "t_ms": 1.9,
+      "kind": "Import",
+      "single_use": true,
+      "persistent": false,
+      "path_ok": true
+    },
+    {
+      "t_ms": 825.6,
+      "kind": "NewTunnel",
+      "path_ok": true
+    },
+    {
+      "t_ms": 829.4,
+      "kind": "InitialStatus",
+      "major": 2,
+      "minor": 4,
+      "msg": "Username/password credentials needed",
+      "session_created_unit": "unix_sec"
+    },
+    {
+      "t_ms": 842.1,
+      "kind": "UserInputQueue",
+      "tag": "before_ready",
+      "type_groups": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          4
+        ]
+      ],
+      "slots": [
+        {
+          "type": 1,
+          "group": 1,
+          "id": 0,
+          "name": "username",
+          "description": "Auth User name",
+          "hidden": false
+        },
+        {
+          "type": 1,
+          "group": 1,
+          "id": 1,
+          "name": "password",
+          "description": "Auth Password",
+          "hidden": true
+        },
+        {
+          "type": 1,
+          "group": 4,
+          "id": 0,
+          "name": "static_challenge",
+          "description": "Enter OTP",
+          "hidden": false
+        }
+      ]
+    },
+    {
+      "t_ms": 844.0,
+      "kind": "Ready",
+      "ok": false,
+      "err": "org.gtk.GDBus.UnmappedGError.Quark._net_2eopenvpn_2ev3_2eerror_2eready.Code36: GDBus.Error:net.openvpn.v3.error.ready: Missing user credentials"
+    },
+    {
+      "t_ms": 1110.2,
+      "kind": "UserInputQueue",
+      "tag": "after_ready",
+      "type_groups": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          4
+        ]
+      ],
+      "slots": [
+        {
+          "type": 1,
+          "group": 1,
+          "id": 0,
+          "name": "username",
+          "description": "Auth User name",
+          "hidden": false
+        },
+        {
+          "type": 1,
+          "group": 1,
+          "id": 1,
+          "name": "password",
+          "description": "Auth Password",
+          "hidden": true
+        },
+        {
+          "type": 1,
+          "group": 4,
+          "id": 0,
+          "name": "static_challenge",
+          "description": "Enter OTP",
+          "hidden": false
+        }
+      ]
+    },
+    {
+      "t_ms": 1112.3,
+      "kind": "UserInputProvide",
+      "type": 1,
+      "group": 1,
+      "id": 0,
+      "name": "username"
+    },
+    {
+      "t_ms": 1114.3,
+      "kind": "UserInputProvide",
+      "type": 1,
+      "group": 1,
+      "id": 1,
+      "name": "password"
+    },
+    {
+      "t_ms": 1116.5,
+      "kind": "UserInputProvide",
+      "type": 1,
+      "group": 4,
+      "id": 0,
+      "name": "static_challenge"
+    },
+    {
+      "t_ms": 1269.7,
+      "kind": "UserInputQueue",
+      "tag": "after_provide",
+      "type_groups": [],
+      "slots": []
+    },
+    {
+      "t_ms": 1271.8,
+      "kind": "ReadyAfterProvide",
+      "ok": true
+    },
+    {
+      "t_ms": 1277.5,
+      "kind": "Connect",
+      "ok": true
+    },
+    {
+      "t_ms": 2781.3,
+      "kind": "PostConnectStatus",
+      "major": 2,
+      "minor": 6,
+      "msg": ""
+    },
+    {
+      "t_ms": 2784.4,
+      "kind": "Disconnect",
+      "ok": true
+    },
+    {
+      "t_ms": 3285.0,
+      "kind": "RemoveConfig",
+      "ok": false,
+      "err": "org.freedesktop.DBus.Error.UnknownMethod: Object does not exist at path “/net/openvpn/v3/configuration/8189f8acx102dx44afx8972xe1b6ae40fb6b”"
+    }
+  ]
+}

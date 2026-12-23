@@ -1,20 +1,84 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  test:
+  build-and-test:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - name: Install test dependencies
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system build and test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-dbus python3-gi python3-pyqt6 python3-pyqt6.qtsvg python3-keyring
-      - name: Check Python syntax
-        run: python3 -m py_compile *.py
-      - name: Run unit tests
-        run: python3 -m unittest discover -s tests -v
+          sudo apt-get install -y \
+            build-essential \
+            pkg-config \
+            dpkg-dev \
+            libgtk-3-dev \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            libsoup-3.0-dev \
+            libdbus-1-dev \
+            dbus-daemon \
+            desktop-file-utils \
+            lintian
+
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
+          rustup default 1.100.1
+          rustc --version
+          cargo --version
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Cache Cargo downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Fetch Cargo dependencies
+        working-directory: rust
+        run: cargo fetch --locked
+
+      - name: Check formatting
+        working-directory: rust
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        working-directory: rust
+        run: cargo clippy --workspace --no-default-features --all-targets --locked --offline -- -D warnings
+
+      - name: Run Rust tests
+        working-directory: rust
+        run: cargo test --workspace --no-default-features --locked --offline
+
+      - name: Run UI tests
+        working-directory: rust
+        run: node --test crates/ovpn3-desktop/ui/tests/ui.test.mjs
+
+      - name: Build Debian package
+        run: ./rust/packaging/build-deb.sh
+
+      - name: Upload Debian package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openvpn3-gui-deb
+          path: rust/target/package/openvpn3-gui_*_amd64.deb
+          if-no-files-found: error

@@ -1,0 +1,243 @@
+/* Design C tokens — locked dark + light palettes & offline Inter @font-face */
+
+@font-face {
+  font-family: "Inter";
+  src: url("../assets/fonts/Inter-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("../assets/fonts/Inter-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("../assets/fonts/Inter-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("../assets/fonts/Inter-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("../assets/fonts/Inter-ExtraBold.ttf") format("truetype");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root,
+html[data-theme="dark"] {
+  --base: #101621;
+  --panel: #192230;
+  --over: #222e40;
+  --ink: #f0f2f6;
+  --muted: #aab9cc;
+  --line: #2d3849;
+  --control: #72849b;
+  --green: #49df96;
+  --tint: #15382f;
+  --warm: #ff8958;
+  --focus: #95c2ff;
+  --accent: #ef723d;
+  --accent-hover: #ff8a54;
+  --dark: #211309;
+
+  /* Semantic surfaces & status */
+  --danger: #ff8383;
+  --danger-bg: #2f1a22;
+  --danger-border: #683343;
+  --danger-btn: #f48c8c;
+  --danger-btn-hover: #ffa1a1;
+  --danger-btn-ink: #240c0c;
+
+  --warn-bg: #2a2016;
+  --warn-border: #694624;
+  --warn-ink: #f7b878;
+
+  --info-bg: #152438;
+  --info-border: #2a476c;
+  --info-ink: #9bc5ff;
+
+  --switch-track: #354357;
+  --switch-knob: #f0f2f6;
+  --backdrop: rgba(11, 17, 27, 0.62);
+  --menu-backdrop: rgba(11, 17, 27, 0.34);
+  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.52);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.4);
+
+  /* Chart colors (>= 3:1 contrast against #192230 panel & #101621 base) */
+  --chart-down: #36D6AA;
+  --chart-up: #64A8FF;
+  --chart-down-fill-top: rgba(54, 214, 170, 0.24);
+  --chart-down-fill-bottom: rgba(54, 214, 170, 0.0);
+  --chart-grid: rgba(170, 185, 204, 0.14);
+  --chart-bg: #141c28;
+
+  /* Typography & layout metrics */
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --transition-layout: 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  color-scheme: dark;
+}
+
+html[data-theme="light"] {
+  --base: #ffffff;
+  --panel: #f2f5f9;
+  --over: #e7ecf4;
+  --ink: #192333;
+  --muted: #4c6076;
+  --line: #d9dfe8;
+  --control: #7f8d9f;
+  --green: #057348;
+  --tint: #dbf7ea;
+  --warm: #aa400e;
+  --focus: #245bb3;
+  --accent: #ef723d;
+  --accent-hover: #df632e;
+  --dark: #211309;
+
+  --danger: #b42318;
+  --danger-bg: #fef3f2;
+  --danger-border: #f5b9b4;
+  --danger-btn: #d92d20;
+  --danger-btn-hover: #b42318;
+  --danger-btn-ink: #ffffff;
+
+  --warn-bg: #fff5eb;
+  --warn-border: #efc499;
+  --warn-ink: #8f350d;
+
+  --info-bg: #eef5ff;
+  --info-border: #b6d1f7;
+  --info-ink: #1e4b8f;
+
+  --switch-track: #c4cfdc;
+  --switch-knob: #ffffff;
+  --backdrop: rgba(17, 25, 40, 0.36);
+  --menu-backdrop: rgba(17, 25, 40, 0.18);
+  --shadow-lg: 0 16px 40px rgba(17, 25, 40, 0.18);
+  --shadow-md: 0 8px 22px rgba(17, 25, 40, 0.12);
+
+  /* High-contrast chart strokes (>= 4.1:1 against #f2f5f9 / #ffffff) */
+  --chart-down: #0A875F;
+  --chart-up: #1D6FD8;
+  --chart-down-fill-top: rgba(10, 135, 95, 0.18);
+  --chart-down-fill-bottom: rgba(10, 135, 95, 0.0);
+  --chart-grid: rgba(76, 96, 118, 0.15);
+  --chart-bg: #f6f8fb;
+
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--base);
+  color: var(--ink);
+  font: 400 14px/1.45 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  min-width: 0;
+}
+
+button,
+select {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+::selection {
+  color: #141e2d;
+  background: #ffb487;
+}
+
+svg,
+img {
+  display: block;
+  flex: none;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.hidden {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.001ms !important;
+    animation-duration: 0.001ms !important;
+  }
+}
+
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  transition-duration: 0.001ms !important;
+  animation-duration: 0.001ms !important;
+}

@@ -1,0 +1,39 @@
+[package]
+name = "ovpn3-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "openvpn3-gui"
+path = "src/main.rs"
+
+[features]
+default = ["desktop"]
+desktop = ["dep:tauri"]
+
+[dependencies]
+dirs.workspace = true
+futures-util.workspace = true
+oo7.workspace = true
+ovpn3-core = { path = "../ovpn3-core" }
+ovpn3-dbus = { path = "../ovpn3-dbus" }
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { workspace = true, optional = true }
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+url.workspace = true
+uuid.workspace = true
+zbus.workspace = true
+zeroize.workspace = true
+
+[build-dependencies]
+tauri-build.workspace = true
+
+# Các dependency dự phòng được khóa cho các milestone tiếp theo.
+[lints.cargo]
+unused_dependencies = "allow"

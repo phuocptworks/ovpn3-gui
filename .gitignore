@@ -9,3 +9,6 @@ _review/
 Claude outputs/
 lib/
 assets/tray/
+rust/target/
+rust/build-sysroot/
+CHECKPOINT.md

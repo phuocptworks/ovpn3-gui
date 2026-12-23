@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preview-ovpn-file"
+description = "Enables the preview_ovpn_file command without any pre-configured scope."
+commands.allow = ["preview_ovpn_file"]
+
+[[permission]]
+identifier = "deny-preview-ovpn-file"
+description = "Denies the preview_ovpn_file command without any pre-configured scope."
+commands.deny = ["preview_ovpn_file"]

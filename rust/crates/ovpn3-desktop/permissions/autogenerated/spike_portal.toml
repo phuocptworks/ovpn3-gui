@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-spike-portal"
+description = "Enables the spike_portal command without any pre-configured scope."
+commands.allow = ["spike_portal"]
+
+[[permission]]
+identifier = "deny-spike-portal"
+description = "Denies the spike_portal command without any pre-configured scope."
+commands.deny = ["spike_portal"]

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nhật ký ovpn3-gui</title>
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="styles/logs.css">
+</head>
+<body>
+  <div class="log-shell">
+    <!-- Toolbar -->
+    <header class="log-toolbar" role="toolbar" aria-label="Công cụ nhật ký">
+      <div class="toolbar-group">
+        <div class="log-brand">
+          <img src="assets/icons/openvpn3-gui.svg" alt="" width="20" height="20">
+          <span id="log-window-title">Nhật ký ovpn3-gui</span>
+        </div>
+        <select class="filter-select" id="log-session-filter" aria-label="Lọc theo phiên">
+          <option value="" id="opt-all-sessions">Tất cả phiên</option>
+        </select>
+        <label class="redact-toggle" for="log-redact-switch">
+          <span class="switch">
+            <input type="checkbox" id="log-redact-switch" role="switch" checked>
+            <span class="switch-track" aria-hidden="true"></span>
+          </span>
+          <span id="log-redact-label">Ẩn thông tin nhạy cảm</span>
+        </label>
+      </div>
+
+      <div class="toolbar-group">
+        <button type="button" class="btn btn-secondary" id="btn-log-preview" aria-expanded="false">
+          <span id="btn-log-preview-label">Xem trước</span>
+        </button>
+        <button type="button" class="btn btn-primary" id="btn-log-copy" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M8 8h12v13H8zM16 8V3H3v13h5"/></svg>
+          <span id="btn-log-copy-label">Sao chép</span>
+        </button>
+        <button type="button" class="btn btn-danger-outline" id="btn-log-clear">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>
+          <span id="btn-log-clear-label">Xóa nhật ký</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Scrollable Event List & Preview Pane -->
+    <main class="log-workspace">
+      <div class="log-list-wrap" id="log-list" tabindex="0" role="listbox" aria-multiselectable="true" aria-label="Danh sách sự kiện nhật ký"></div>
+      <button type="button" class="btn unread-pill hidden" id="btn-log-unread"></button>
+
+      <section class="preview-panel hidden" id="log-preview-panel" aria-label="Xem trước">
+        <div class="preview-header">
+          <span id="log-preview-title">Nội dung sẽ sao chép</span>
+          <span id="log-preview-count"></span>
+        </div>
+        <pre class="preview-text" id="log-preview-text"></pre>
+      </section>
+    </main>
+
+    <!-- Status bar -->
+    <footer class="log-statusbar">
+      <span id="log-status-summary">0 sự kiện</span>
+      <span class="toast-inline" id="log-toast" role="status" aria-live="polite"></span>
+    </footer>
+  </div>
+
+  <!-- Custom Context Menu (preserves multi-selection — K-23) -->
+  <div class="context-menu hidden" id="log-context-menu" role="menu">
+    <button type="button" id="ctx-copy" role="menuitem">Sao chép</button>
+    <button type="button" id="ctx-select-all" role="menuitem">Chọn tất cả</button>
+    <button type="button" id="ctx-toggle-preview" role="menuitem">Xem trước</button>
+  </div>
+
+  <!-- Scoped Clear Confirmation Modal (K-23) -->
+  <dialog id="dialog-log-clear" aria-labelledby="clear-modal-title">
+    <div class="modal-head">
+      <h2 id="clear-modal-title">Xóa nhật ký?</h2>
+      <button type="button" class="btn btn-secondary" id="btn-clear-close" style="padding:4px 8px;min-height:28px" aria-label="Đóng">×</button>
+    </div>
+    <p class="modal-text" id="clear-modal-desc"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" id="btn-clear-cancel">Hủy</button>
+      <button type="button" class="btn btn-danger" id="btn-clear-confirm">Xóa nhật ký</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="js/logs.js"></script>
+</body>
+</html>

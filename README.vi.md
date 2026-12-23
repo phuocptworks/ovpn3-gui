@@ -1,161 +1,191 @@
-# ovpn3 GUI
+# ovpn3-gui
 
 [English](README.md)
 
-<img src="assets/app-icon/openvpn3-gui-128.png" width="64" alt="Biểu tượng ovpn3 GUI">
+<img src="assets/app-icon/openvpn3-gui-128.png" width="64" alt="Biểu tượng ovpn3-gui">
 
-Ứng dụng desktop Linux nhỏ gọn cho **openvpn3-client**, dùng Qt 6. App hỗ trợ
-import profile `.ovpn`, đăng nhập bằng tài khoản hoặc chứng chỉ, nhập OTP,
-xem lưu lượng trực tiếp và giữ VPN trong system tray. App quản lý session qua
-D-Bus API của OpenVPN 3 và dùng CLI cho một số thao tác profile.
-Khi đang rảnh, app tự gắn vào session bật từ bên ngoài (ví dụ
-`openvpn3 session-start`) nếu profile đó có trong danh sách của app.
+`ovpn3-gui` là ứng dụng desktop Linux không chính thức cho `openvpn3-client`, được viết bằng Rust và Tauri 2. Ứng dụng quản lý profile `.ovpn`, kết nối nhiều VPN cùng lúc, xác thực OTP, lưu mật khẩu trong Keyring hệ thống, hiển thị biểu đồ lưu lượng trực tiếp và chạy trên khay hệ thống qua D-Bus API của OpenVPN 3.
 
-Giao diện hỗ trợ tiếng Anh và tiếng Việt. Dự án **không liên kết với OpenVPN Inc.**
-OpenVPN là nhãn hiệu của OpenVPN Inc.
+<p>
+  <img src="assets/screenshots/main-list.png" width="360" alt="VPN đang hoạt động và danh sách profile (dữ liệu mẫu)">
+  <img src="assets/screenshots/otp-prompt.png" width="360" alt="Hộp thoại nhập mã OTP (dữ liệu mẫu)">
+</p>
 
-### Yêu cầu
+## Yêu cầu
 
-- **Hệ thống:** Ubuntu 24.04 LTS có desktop đồ họa. System tray giúp chạy app ở nền.
-- **VPN backend:** `openvpn3-client` từ kho gói OpenVPN dành cho phiên bản Ubuntu đang dùng. Kiểm tra bằng `openvpn3 version`.
-- **Thư viện:** Python 3.12+, PyQt6 và Qt SVG, D-Bus, PyGObject, keyring hỗ trợ Secret Service như GNOME Keyring. Gói `.deb` khai báo các phụ thuộc cần thiết.
+- **Nền tảng đã kiểm thử:** Ubuntu 24.04 LTS, GNOME trên X11, kiến trúc `amd64`.
+- **Chưa kiểm thử:** Phiên Wayland, các môi trường desktop ngoài GNOME, các bản phân phối Linux khác và kiến trúc ngoài `amd64` như `arm64`.
+- **VPN backend:** `openvpn3-client` từ kho gói Linux của OpenVPN. Bạn có thể kiểm tra bằng lệnh `openvpn3 version`.
+- **Gói phụ thuộc khi chạy:** Gói `.deb` yêu cầu `openvpn3-client`, `libayatana-appindicator3-1`, `xdg-desktop-portal`, GTK 3 và WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`). Gói khuyến nghị cài `xdg-desktop-portal-gnome` (hoặc `xdg-desktop-portal-gtk`) và `gnome-keyring` (hoặc dịch vụ Secret Service tương đương).
 
-### Cài từ bản phát hành
+## Cài đặt
 
-Cài `openvpn3-client` theo hướng dẫn Linux của OpenVPN trước. Tải file `.deb`
-từ [GitHub Releases](https://github.com/phuocptworks/ovpn3-gui/releases), rồi
-chạy trong thư mục chứa file:
+Bạn cần cài `openvpn3-client` trước theo hướng dẫn Linux của OpenVPN. Tải tệp `openvpn3-gui_<version>_amd64.deb` từ [GitHub Releases](https://github.com/phuocptworks/ovpn3-gui/releases), rồi cài từ thư mục chứa tệp:
 
 ```bash
-sudo apt install ./openvpn3-gui_1.1.0_all.deb
+sudo apt install ./openvpn3-gui_<version>_amd64.deb
 ```
 
-Mở **ovpn3 GUI** trong Activities hoặc chạy `openvpn3-gui`. App chạy bằng tài
-khoản desktop hiện tại; không mở bằng sudo.
+Mở **ovpn3-gui** từ Activities hoặc chạy lệnh `openvpn3-gui` bằng tài khoản desktop hiện tại. Không chạy ứng dụng với `sudo`.
 
-### Chạy từ mã nguồn
+## Nâng cấp từ 1.x
 
-Sau khi cấu hình kho gói OpenVPN, cài phụ thuộc và lấy mã nguồn:
+Sau khi nâng cấp, bản 1.x vẫn chạy trong khay hệ thống. Bạn hãy chọn **Thoát** ở bản cũ một lần rồi mở lại `ovpn3-gui`. Thoát bản 1.x sẽ ngắt VPN do chính bản 1.x kết nối, nên hãy xong việc cần VPN đó trước. Từ bản 2.0, **Thoát** giữ nguyên các VPN đã kết nối.
 
-```bash
-sudo apt install openvpn3-client python3-pyqt6 python3-pyqt6.qtsvg \
-  python3-dbus python3-gi python3-keyring python3-secretstorage \
-  libxcb-cursor0 qt6-gtk-platformtheme gnome-keyring
-git clone https://github.com/phuocptworks/ovpn3-gui.git
-cd ovpn3-gui
-OPENVPN3_GUI_QT_BINDING=pyqt6 python3 main.py
-```
+Cấu hình `config.json` và mật khẩu trong Keyring từ bản 1.x được giữ nguyên. Nếu tệp `config.json` cũ còn mật khẩu chưa mã hóa, `ovpn3-gui` sẽ chuyển mật khẩu đó sang Keyring và xóa khỏi `config.json` ở lần kết nối tiếp theo khi Keyring đang mở khóa.
 
-Cài launcher desktop và lệnh `openvpn3-gui`:
+## Sử dụng
 
-```bash
-./install_launcher.sh
-```
+### Kết nối lần đầu
 
-Đảm bảo `~/.local/bin` nằm trong `PATH` của terminal và phiên desktop trước
-khi bật khởi động cùng đăng nhập. Giữ nguyên thư mục mã nguồn sau khi cài
-launcher. App cũng hỗ trợ PySide6; bản `.deb` dùng PyQt6.
+1. Vào **Quản lý profile**, bấm **Thêm** (hoặc nhấn `Ctrl+I`), hoặc kéo tệp `.ovpn` vào cửa sổ.
+2. Kiểm tra phần xem trước máy chủ và giao thức, nhập tên hiển thị rồi xác nhận. Tệp `.ovpn` tham chiếu tệp bên ngoài (tách riêng `ca`, `cert`, `key` hoặc `tls-auth`) không nhập được qua D-Bus; hãy dùng tệp `.ovpn` đã nhúng sẵn chứng chỉ và khóa.
+3. Bấm **Kết nối** cạnh profile muốn dùng.
+4. Nếu máy chủ yêu cầu đăng nhập, nhập **Tên đăng nhập** và **Mật khẩu**. Chọn **Ghi nhớ đăng nhập** nếu bạn muốn lưu vào Keyring.
+5. Bấm **Ngắt** để dừng VPN.
 
-### Sử dụng
+### Kết nối nhiều VPN cùng lúc
 
-1. Bấm **+ Import**, kéo thả file `.ovpn` vào cửa sổ hoặc nhấn `Ctrl+I`.
-2. Chọn profile rồi nhập tài khoản nếu được yêu cầu. Profile chỉ dùng chứng chỉ tự ẩn form mật khẩu; bấm **Nhập tài khoản** để nhập thủ công khi cần.
-3. Bấm **Kết nối**. Nếu server yêu cầu OTP hoặc xác thực bổ sung, trả lời trong hộp thoại hiện ra.
-4. Bấm **Ngắt kết nối** để dừng VPN. Enter trong ô mật khẩu chỉ thực hiện kết nối.
+Khi có một VPN đang hoạt động, màn hình chính hiển thị biểu đồ lưu lượng 60 giây, tốc độ tải xuống và tải lên, tổng dung lượng phiên, thời gian kết nối, máy chủ và giao thức. Bấm **Kết nối thêm VPN** để mở danh sách profile và bật thêm kết nối khác.
 
-Đóng cửa sổ để giữ app trong tray. **Thoát** chỉ dừng GUI; session VPN đã kết nối tiếp tục do openvpn3-client quản lý.
-Mở lại app để nhận session có sẵn của profile đang chọn. Mở lần thứ hai sẽ
-đưa cửa sổ đang chạy lên trước.
+Khi có từ hai VPN đang hoạt động trở lên, cửa sổ chuyển sang dạng danh sách kèm biểu đồ thu gọn và nút **Ngắt** riêng cho từng VPN.
 
-Tray đổi màu theo trạng thái: xanh là đã kết nối, vàng là đang kết nối, xám là
-chưa kết nối và đỏ là lỗi. Đồ thị hiển thị tốc độ trực tiếp và tổng dung lượng
-phiên. **Sao chép** hoặc ☰ → **Sao chép log** (`Ctrl+Shift+C`) che mọi username
-đã lưu và username đang nhập bằng `***`, không phân biệt hoa thường; log trên
-màn hình vẫn giữ nguyên. Log thô của openvpn3 giữ ngôn ngữ gốc. Hãy kiểm tra
-trước khi chia sẻ vì tính năng này chỉ che username đã biết, không che mọi dữ liệu
-nhạy cảm có thể có trong log.
+### Máy chủ có dùng nén
 
-Menu ☰ còn hỗ trợ tải lại profile (`Ctrl+R`), quên thông tin đăng nhập, xoá
-profile và xem thông tin ứng dụng. Xoá profile cần xác nhận và ngắt session
-trước; thông tin đăng nhập cũng bị xoá nhưng file `.ovpn` gốc vẫn còn.
-`Ctrl+L` thu gọn log; `Ctrl+Q` thoát app.
+OpenVPN 3 mặc định chặn nén, nên profile có dòng `comp-lzo` hoặc `compress` có thể đăng nhập xong rồi bị ngắt. Khi bạn bấm **Kết nối**, app đặt `allow-compression=asym` cho profile đó trước khi kết nối và báo một lần.
 
-### Ngôn ngữ và khởi động khi đăng nhập
+- **Cho phép gì:** máy chủ được gửi dữ liệu nén. App không bao giờ nén dữ liệu bạn gửi đi.
+- **Rủi ro còn lại:** kích thước dữ liệu nén trả về có thể làm lộ thông tin của lưu lượng không mã hóa bên trong VPN, ví dụ trang HTTP thường.
+- **Khi nào app không đặt:** profile đã có cài đặt `allow-compression`, có dòng `allow-compression no`, đã bị khóa, hoặc thuộc người dùng khác.
+- **Profile không có hai dòng trên:** app không biết trước máy chủ có dùng nén. Nếu đăng nhập đúng mà kết nối vẫn thất bại, hãy tìm `Compression Error` trong [nhật ký OpenVPN 3](#xử-lý-sự-cố), rồi chạy `openvpn3 config-manage --config TÊN --allow-compression asym`.
+- **Muốn cấm hẳn:** chạy `openvpn3 config-manage --config TÊN --allow-compression no`. Chỉ gỡ cài đặt bằng `--unset-override` thì chưa đủ, vì app sẽ đặt lại ở lần kết nối sau.
 
-Chọn ☰ → **Language / Ngôn ngữ** → **English** hoặc **Tiếng Việt**, rồi khởi
-động lại app. Khi chưa lưu lựa chọn, app lấy biến không rỗng đầu tiên trong
-`LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`: bắt đầu bằng `vi` thì dùng tiếng Việt,
-còn lại dùng tiếng Anh. Khóa dịch còn thiếu được lấy từ bản tiếng Anh.
+### Mã OTP và xác thực trình duyệt
 
-Bật ☰ → **Khởi động khi đăng nhập** để tạo
-`$XDG_CONFIG_HOME/autostart/openvpn3-gui.desktop`, mặc định là
-`~/.config/autostart/openvpn3-gui.desktop`. Bỏ chọn để xoá file đó. Lệnh chạy là
-`openvpn3-gui --minimized`: app ẩn cửa sổ khi có tray, còn không thì mở bình
-thường. Có thể dùng cờ này thủ công. Tính năng chỉ mở GUI, không tự kết nối VPN.
+Khi máy chủ yêu cầu mã OTP, hộp thoại **Nhập mã xác thực** hiện ra với 6 ô. Nếu mã dài hơn 6 ký tự, bấm **Mã dài hơn 6 ký tự** hoặc dán trực tiếp toàn bộ mã. Số 0 ở đầu mã được giữ nguyên.
 
-### Tương thích và bảo mật
+Khi máy chủ yêu cầu đăng nhập qua trình duyệt, `ovpn3-gui` chỉ chấp nhận liên kết HTTPS và chỉ mở trình duyệt khi bạn bấm **Mở trang xác thực**.
 
-**Tự động tương thích profile** mặc định bật. Trước khi kết nối, app có thể đặt
-`allow-compression=asym` khi profile chứa `comp-lzo` hoặc `compress`. Chế độ này
-cho phép nhận dữ liệu nén từ server mà không nén dữ liệu gửi đi. Hộp thoại nén
-còn có `no` và `yes`; chỉ dùng `yes` khi server yêu cầu và đã cân nhắc rủi ro nén.
+### Mật khẩu đã lưu
 
-Thuật toán mã hoá cũ, chứng chỉ cũ và TLS 1.0 cần anh/chị chủ động bật
-☰ → **Cho phép hạ bảo mật khi tương thích**, mặc định tắt. Nếu chưa cho phép,
-app chỉ ghi log và hiện override cần thiết. App thử lại tự động tối đa hai lần.
-Override được lưu vào profile OpenVPN; tắt tự động tương thích không xoá các
-override đã đặt. Khi thử lại profile dùng OTP, cần mã mới. Nên ưu tiên nâng cấp
-cấu hình bảo mật của server.
+Mật khẩu được lưu trong Keyring hệ thống dưới service `openvpn3-gui` theo tên profile. `ovpn3-gui` không ghi mật khẩu vào `config.json`.
 
-### Vị trí lưu mật khẩu và cấu hình
+- **Thời điểm lưu:** Khi bạn chọn **Ghi nhớ đăng nhập** lúc kết nối, mật khẩu chỉ được ghi vào Keyring sau khi VPN đạt trạng thái **Đã kết nối**.
+- **Sửa hoặc xóa thông tin đăng nhập:** Vào **Quản lý profile**, chọn profile rồi bấm **Sửa** (hoặc **Nhập**) ở dòng **Đăng nhập**. Để trống ô mật khẩu nếu bạn chỉ muốn đổi tên đăng nhập mà giữ nguyên mật khẩu cũ. Bấm **Quên** để xóa cả tên đăng nhập và mật khẩu đã lưu. Sau khi bị từ chối ở bước OTP, bạn cũng có thể bấm **Đổi mật khẩu đã lưu** ngay trong hộp thoại OTP.
+- **Khi nào tự động điền dừng lại:**
+  - Nếu không dùng OTP, chỉ cần một lần bị từ chối là tự động điền dừng lại; lần bấm sau sẽ mở màn **Đăng nhập** với tên đăng nhập điền sẵn.
+  - Nếu có dùng OTP, tự động điền dừng lại sau hai lần bị từ chối liên tiếp khi chưa từng kết nối thành công.
+  - Khi bạn bấm **Quên**, hoặc khi profile bị xóa bên ngoài ứng dụng rồi nhập lại cùng tên, ứng dụng sẽ không tự gửi mật khẩu cũ cho tới khi bạn xác nhận hoặc nhập lại.
+  - Mật khẩu khóa riêng, tài khoản Proxy và mã PIN PKCS#11 không bao giờ được tự điền bằng mật khẩu VPN và không lưu vào Keyring.
+
+### Khay hệ thống, đóng cửa sổ và thoát
+
+Biểu tượng khay hệ thống có màu xanh khi có ít nhất một VPN đang kết nối và màu xám khi chưa có. Menu khay gồm **Mở ovpn3-gui**, danh sách phiên đang có cùng trạng thái và mục **Thoát**.
+
+- **Đóng cửa sổ:** Khi bật **Thu nhỏ xuống tray khi đóng** và desktop có khay hệ thống, đóng cửa sổ sẽ ẩn ứng dụng xuống khay. Nếu không có khay hoặc bạn tắt tùy chọn này, đóng cửa sổ chỉ thu nhỏ xuống thanh tác vụ để tránh mất cửa sổ. Các ô mật khẩu đang mở sẽ tự xóa khi cửa sổ ẩn đi.
+- **Thoát:** Chọn **Thoát** (`Ctrl+Q`, menu ứng dụng hoặc menu khay) sẽ dừng GUI và giữ nguyên các VPN đã kết nối do `openvpn3-client` quản lý. Khi mở lại `ovpn3-gui`, ứng dụng tự nhận lại các phiên đó. Nếu có kết nối đang chờ đăng nhập hoặc OTP, **Thoát** sẽ hỏi xác nhận và chỉ hủy lượt đang chờ.
+- **Một tiến trình duy nhất:** Mở `ovpn3-gui` lần thứ hai sẽ đưa cửa sổ đang chạy lên trước.
+
+### Cài đặt
+
+Mở menu ứng dụng và chọn **Cài đặt**. Có đúng bốn mục:
+
+- **Chủ đề:** **Theo hệ thống**, **Nền tối** hoặc **Nền sáng**. Chủ đề hệ thống được đọc qua Settings Portal của desktop.
+- **Ngôn ngữ:** `Tiếng Việt` hoặc `English`. Thay đổi có hiệu lực ngay trên cả cửa sổ chính và cửa sổ **Nhật ký**.
+- **Khởi động khi đăng nhập:** Tạo hoặc xóa tệp `$XDG_CONFIG_HOME/autostart/openvpn3-gui.desktop` chạy lệnh `/usr/bin/openvpn3-gui --minimized`. Tùy chọn này chỉ mở GUI ở chế độ ẩn khi có khay, không tự kết nối VPN.
+- **Thu nhỏ xuống tray khi đóng:** Mặc định bật.
+
+### Phím tắt
+
+| Cửa sổ | Phím tắt | Chức năng |
+|---|---|---|
+| Chính | `Ctrl+I` | Thêm profile (nhập tệp `.ovpn`) |
+| Chính | `Ctrl+R` | Tải lại danh sách profile và phiên đang chạy |
+| Chính | `Ctrl+Q` | Thoát `ovpn3-gui` |
+| Chính | `Esc` | Quay lại từ màn hình phụ hoặc đóng hộp thoại |
+| Chính | `Tab` | Di chuyển tiêu điểm giữa các nút và ô nhập |
+| Nhật ký | `Ctrl+A` | Chọn tất cả mục đang hiển thị theo bộ lọc |
+| Nhật ký | `Ctrl+C` | Sao chép các mục đã chọn |
+| Nhật ký | `Click`, `Ctrl+Click`, `Shift+Click` | Chọn một mục, nhiều mục hoặc một dải mục |
+| Nhật ký | `Esc` | Đóng menu chuột phải hoặc hộp thoại |
+
+### Nhật ký
+
+Bấm **Nhật ký** để mở cửa sổ nhật ký riêng. Cửa sổ này chỉ ghi các sự kiện trạng thái có cấu trúc (đã kết nối, đã kết thúc, đang chờ xác thực, đang kết nối lại, bị từ chối quyền, sự kiện chưa rõ), tối đa 200 mục mỗi phiên và 1.000 mục trong bộ nhớ. Log thô của OpenVPN, mật khẩu và mã OTP không bao giờ được ghi lại.
+
+Tùy chọn **Ẩn thông tin nhạy cảm** mặc định bật. Khi bật, tên profile được đổi thành nhãn ẩn danh (`VPN 1`, `VPN 2`, ...), còn tên tài khoản, địa chỉ email, thiết bị `tunN`, tên máy chủ và địa chỉ IPv4/IPv6 được che thành `[đã ẩn]`. Bấm **Xem trước** để kiểm tra chính xác nội dung mà nút **Sao chép** sẽ đưa vào clipboard.
+
+## Xử lý sự cố
+
+| Hiện tượng | Nguyên nhân và cách xử lý |
+|---|---|
+| Thông báo desktop báo "Bản ovpn3-gui cũ vẫn đang chạy" | Bản 1.x vẫn đang chạy ở khay hệ thống và giữ socket kích hoạt. Hãy chọn **Thoát** ở cửa sổ bản 1.x một lần rồi mở lại `ovpn3-gui`. Lưu ý rằng thoát bản 1.x sẽ ngắt VPN do chính nó kết nối. |
+| VPN thứ hai đứng ở **Đang kết nối...** và báo **Lâu chưa kết nối được** | Sau 15 giây, ứng dụng cảnh báo kết nối chậm. Nếu VPN đang bật dùng chung máy chủ, cảnh báo hiện sau 5 giây và nêu tên VPN đó. VPN đang bật trước đó có thể đổi DNS hoặc bảng định tuyến khiến máy chủ của VPN thứ hai không tới được. `ovpn3-gui` không tự đổi DNS hay route; hãy ngắt VPN kia trước rồi kết nối lại. |
+| **Kết nối thất bại** mà không có lý do | OpenVPN 3 đóng phiên lỗi ngay lập tức nên app thường không đọc được lý do. Chạy `journalctl --since "10 min ago" \| grep openvpn3` rồi xem các dòng cuối trước `Stopping VPN client`. |
+| **VPN đã bị ngắt** | VPN đang bật thì bị đóng, dù bạn không bấm **Ngắt** trong app. Máy chủ, mạng hoặc công cụ khác như `openvpn3 session-manage` đều có thể gây ra. Bấm **Kết nối** để bật lại. |
+| **Cài đặt nén chưa phù hợp** | OpenVPN 3 dừng kết nối vì cài đặt nén. Mở chi tiết profile để xem app có tự sửa được không, và đọc mục [Máy chủ có dùng nén](#máy-chủ-có-dùng-nén). |
+| **Sai mật khẩu hoặc mã OTP** | OpenVPN 3 không phân biệt sai mật khẩu với sai hoặc hết hạn mã OTP. Hãy chờ mã mới rồi thử lại. Nếu bạn vừa đổi mật khẩu, bấm **Đổi mật khẩu đã lưu** trong hộp thoại OTP hoặc cập nhật trong **Quản lý profile**. Sau hai lần bị từ chối liên tiếp, tự động điền sẽ dừng và yêu cầu nhập lại mật khẩu. |
+| **Keyring đang khóa** hoặc **Chưa lưu được mật khẩu** | Mở khóa Keyring đăng nhập (ví dụ GNOME Keyring), rồi bấm **Thử lưu lại** hoặc kết nối lại. Nếu chưa muốn mở khóa ngay, bấm **Dùng một lần**; VPN vẫn giữ kết nối. |
+| Báo "Không kết nối được OpenVPN 3" hoặc "OpenVPN 3 hoặc dịch vụ hệ thống chưa sẵn sàng" | Kiểm tra gói `openvpn3-client` đã cài và dịch vụ D-Bus có phản hồi hay không bằng lệnh `openvpn3 version` và `openvpn3 configs-list`. |
+| Không thấy biểu tượng khay trên GNOME | GNOME cần tiện ích mở rộng AppIndicator (như `gnome-shell-extension-appindicator` / Ubuntu AppIndicators) để hiện biểu tượng khay. Khi không có khay, đóng cửa sổ sẽ thu nhỏ ứng dụng xuống thanh tác vụ thay vì ẩn mất. |
+
+## Vị trí cấu hình và gỡ cài đặt
 
 | Dữ liệu | Vị trí |
 |---|---|
-| Username, profile cuối, ngôn ngữ, lựa chọn tương thích | `$XDG_CONFIG_HOME/openvpn3-gui/config.json`, mặc định `~/.config/openvpn3-gui/config.json`; quyền 0600 |
-| Mật khẩu | Keyring hệ thống, service `openvpn3-gui`, phân biệt theo tên profile |
-| Profile VPN đã import và override | Do openvpn3-client quản lý |
-| Khởi động khi đăng nhập | `$XDG_CONFIG_HOME/autostart/openvpn3-gui.desktop` |
+| Cài đặt, tên đăng nhập, mục yêu thích, trạng thái mật khẩu đã lưu | `$XDG_CONFIG_HOME/openvpn3-gui/config.json` (mặc định `~/.config/openvpn3-gui/config.json`, quyền `0600`) |
+| Mật khẩu đã lưu | Keyring hệ thống, service `openvpn3-gui`, phân biệt theo tên profile |
+| Profile VPN đã nhập | Do `openvpn3-client` quản lý |
+| Tệp khởi động cùng đăng nhập | `$XDG_CONFIG_HOME/autostart/openvpn3-gui.desktop` |
+| Bộ nhớ đệm WebView | `$XDG_CACHE_HOME/openvpn3-gui/webview` |
+| Khóa tiến trình và socket | `$XDG_RUNTIME_DIR/openvpn3-gui/` |
 
-**Lưu Username và Password** chỉ lưu mật khẩu khi keyring khả dụng; thiếu
-keyring thì chỉ nhớ username. Mật khẩu plaintext của bản cũ được chuyển sang
-keyring nếu có thể. Khi chuyển đổi thất bại, app giữ dữ liệu cũ và cảnh báo
-profile liên quan. Dùng menu xoá thông tin đăng nhập để xoá mục trong cấu hình
-app và keyring.
-
-Gỡ gói vẫn giữ cấu hình, keyring và file autostart của người dùng. Nếu đã bật
-khởi động khi đăng nhập, hãy tắt trước khi gỡ:
+Để gỡ gói:
 
 ```bash
 sudo apt remove openvpn3-gui
 ```
 
-### Xử lý sự cố
+Gỡ gói chỉ xóa tệp thực thi, tệp `.desktop` và biểu tượng của ứng dụng. Các mục còn lại trên máy gồm `~/.config/openvpn3-gui/`, mật khẩu trong Keyring dưới service `openvpn3-gui`, profile đã nhập trong `openvpn3-client`, `~/.cache/openvpn3-gui/` và `~/.config/autostart/openvpn3-gui.desktop`. Nếu đã bật **Khởi động khi đăng nhập**, bạn hãy tắt trước khi gỡ gói.
 
-| Hiện tượng | Kiểm tra hoặc cách xử lý |
-|---|---|
-| `Compression Error` sau khi kết nối | Xem log, trạng thái tự động tương thích và yêu cầu nén của server. Đặt tay bằng `openvpn3 config-manage --config PROFILE --allow-compression asym`. |
-| Profile chạy với OpenVPN 2.x nhưng không có trong app | Import file `.ovpn` vào openvpn3; hai chương trình không dùng chung kho profile đã import. |
-| Qt không nạp được plugin `xcb` | Cài hoặc cài lại `libxcb-cursor0`. |
-| Hộp thoại chọn file khác giao diện desktop | Cài `qt6-gtk-platformtheme` trên GNOME. |
-| Không nhớ mật khẩu | Kiểm tra GNOME Keyring hoặc backend Secret Service khác đang chạy và đã mở khoá; đăng xuất rồi đăng nhập lại sau khi cài. |
-| Danh sách profile trống | Chạy `openvpn3 configs-list`, `openvpn3 version` và xem output khi mở `openvpn3-gui` từ terminal. |
-| Không tự mở khi đăng nhập | Kiểm tra file autostart, lệnh `openvpn3-gui` trong `PATH` của desktop và khả năng hỗ trợ autostart của desktop. |
+## Build và kiểm thử từ mã nguồn
 
-Hạn chế hiện tại: app không tự phát hiện session được mở từ nơi khác sau khi
-GUI đã chạy. Mở lại app để nhận session của profile đang chọn.
+Workspace Rust/Tauri của bản 2.x nằm trong thư mục `rust/` (`ovpn3-core`, `ovpn3-dbus` và `ovpn3-desktop`). Bạn cần bộ công cụ Rust và Node.js (cho bộ test giao diện).
 
-### Dành cho người bảo trì
+Trên Ubuntu 24.04, bạn có thể cài các gói phát triển GTK 3, WebKitGTK 4.1 và AppIndicator, hoặc tải sysroot cô lập mà không cần `sudo`:
 
-Phần [Maintainers trong README tiếng Anh](README.md#maintainers) mô tả cấu trúc
-mã nguồn, hợp đồng i18n, lệnh kiểm thử và những điểm cần lưu ý. Phiên bản lấy từ
-`APP_VERSION` trong `main.py`. Đóng gói bằng `./packaging/build-deb.sh`; kết quả
-ở `dist/openvpn3-gui_<version>_all.deb`.
+```bash
+git clone https://github.com/phuocptworks/ovpn3-gui.git
+cd ovpn3-gui/rust
+./packaging/fetch-sysroot.sh
+```
 
-### Giấy phép và ghi công
+Build tệp thực thi bản phát hành hoặc đóng gói `.deb`:
 
-- **Ứng dụng:** [MIT](LICENSE), Copyright (c) 2026 phuocptworks.
-- **Font Inter:** SIL Open Font License 1.1, xem `assets/fonts/Inter-LICENSE.txt`.
-- **Feather Icons:** MIT, dùng cho menu, help, eye, cloud, download và upload.
-- **Biểu tượng app:** Thiết kế riêng cho ovpn3 GUI.
+```bash
+./packaging/build.sh --release --features desktop,tauri/custom-protocol
+./packaging/build-deb.sh
+```
 
-Dự án độc lập này không liên kết với OpenVPN Inc.
+`build-deb.sh` tạo gói tại `rust/target/package/openvpn3-gui_<version>_amd64.deb` và kiểm tra bằng `desktop-file-validate`, `dpkg-deb` và `lintian`.
+
+Chạy kiểm tra mã nguồn và kiểm thử (không cần sysroot):
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --no-default-features --all-targets --locked --offline -- -D warnings
+cargo test --workspace --no-default-features --locked --offline
+node --test crates/ovpn3-desktop/ui/tests/ui.test.mjs
+```
+
+Xem [rust/packaging/README.md](rust/packaging/README.md) để biết thứ tự tìm sysroot và các cờ cho nhà phát triển (`--readonly`, `--data-root`, `--fixture`).
+
+Các tệp Python/PyQt6 của bản 1.x ở thư mục gốc vẫn nằm trong kho mã nguồn như lịch sử của bản 1.x.
+
+## Giấy phép
+
+- **Ứng dụng:** [Giấy phép MIT](LICENSE), Copyright (c) 2026 phuocptworks.
+- **Font Inter:** SIL Open Font License 1.1; xem [assets/fonts/Inter-LICENSE.txt](assets/fonts/Inter-LICENSE.txt).
+- **Feather Icons:** Giấy phép MIT.
+
+Đây là dự án độc lập, không liên kết và không được OpenVPN Inc. bảo trợ. OpenVPN là nhãn hiệu của OpenVPN Inc.
