@@ -7,8 +7,8 @@
 `ovpn3-gui` is an unofficial Linux desktop client for `openvpn3-client`, built with Rust and Tauri 2. It manages `.ovpn` profiles, multiple concurrent VPN connections, OTP challenges, system Keyring credentials, live traffic charts, and a system tray icon over the OpenVPN 3 D-Bus API.
 
 <p>
-  <img src="assets/screenshots/main-list.png" width="360" alt="Active VPN and profile list (synthetic data)">
-  <img src="assets/screenshots/otp-prompt.png" width="360" alt="OTP verification dialog (synthetic data)">
+  <img src="assets/screenshots/main-list-en.png" width="360" alt="Active VPN and profile list (synthetic data)">
+  <img src="assets/screenshots/otp-prompt-en.png" width="360" alt="OTP verification dialog (synthetic data)">
 </p>
 
 ## Requirements
