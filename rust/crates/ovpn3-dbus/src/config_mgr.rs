@@ -88,6 +88,7 @@ impl OpenVpnBus {
     pub async fn allow_server_compression(&self, path: &str) -> Result<()> {
         verify_path(path, CONFIG_PATH)?;
         let p = self.proxy(CONFIG, path).await?;
+        discovery(|| p.get_property::<u64>("import_timestamp")).await?;
         limited(
             COMMAND_LIMIT,
             p.call(
@@ -100,6 +101,8 @@ impl OpenVpnBus {
     pub async fn remove_profile(&self, path: &str) -> Result<()> {
         verify_path(path, CONFIG_PATH)?;
         let proxy = self.proxy(CONFIG, path).await?;
+        // Chờ configmgr tải object sau activation; chỉ thử lại bước đọc, không gửi lại Remove.
+        discovery(|| proxy.get_property::<u64>("import_timestamp")).await?;
         limited(COMMAND_LIMIT, proxy.call("Remove", &())).await
     }
 }

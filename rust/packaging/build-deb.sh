@@ -134,6 +134,7 @@ chmod 0644 "$work/usr/share/doc/$pkg/copyright"
 
 {
     printf '%s (%s) noble; urgency=medium\n\n' "$pkg" "$version"
+    printf '  * Chờ configmgr tải profile trước khi xóa hoặc bật nén từ máy chủ.\n'
     printf '  * Fix Settings and log switches ignoring clicks on their tracks.\n'
     printf '  * Report failed and dropped connections; recognise sessions that are gone.\n'
     printf '  * Allow server compression automatically for profiles that declare it.\n'

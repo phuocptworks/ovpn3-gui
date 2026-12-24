@@ -39,11 +39,29 @@ struct State {
     cold: usize,
     duplicate: bool,
     remove_error: u8,
+    object_cold: usize,
+    object_missing: bool,
+    object_calls: Vec<String>,
+    successful_removes: usize,
     provided: Vec<(u32, u32, u32)>,
     connected: bool,
 }
 type Shared = Arc<Mutex<State>>;
 struct Config(Shared);
+impl Config {
+    // Chung cho bước đọc và lệnh ghi: hai lời gọi đầu đều có thể gặp object chưa tải.
+    fn object_call(&self, method: &str) -> zbus::fdo::Result<()> {
+        let mut s = self.0.lock().unwrap();
+        s.object_calls.push(method.into());
+        if s.object_missing || s.object_cold > 0 {
+            s.object_cold = s.object_cold.saturating_sub(1);
+            return Err(zbus::fdo::Error::UnknownMethod(
+                "Object does not exist".into(),
+            ));
+        }
+        Ok(())
+    }
+}
 #[zbus::interface(name = "net.openvpn.v3.configuration")]
 impl Config {
     fn fetch_available_configs(&self) -> zbus::fdo::Result<Vec<OwnedObjectPath>> {
@@ -81,6 +99,7 @@ impl Config {
         Err(zbus::fdo::Error::AccessDenied("locked down".into()))
     }
     fn remove(&self) -> zbus::fdo::Result<()> {
+        self.object_call("Remove")?;
         let mut s = self.0.lock().unwrap();
         s.calls.push("Remove".into());
         match s.remove_error {
@@ -89,7 +108,10 @@ impl Config {
             3 => Err(zbus::fdo::Error::UnknownMethod(
                 "single-use object removed".into(),
             )),
-            _ => Ok(()),
+            _ => {
+                s.successful_removes += 1;
+                Ok(())
+            }
         }
     }
     #[zbus(property, name = "name")]
@@ -101,8 +123,16 @@ impl Config {
         1000
     }
     #[zbus(property, name = "import_timestamp")]
-    fn import_timestamp(&self) -> u64 {
-        1797818862
+    fn import_timestamp(&self) -> zbus::fdo::Result<u64> {
+        self.object_call("import_timestamp")?;
+        Ok(1797818862)
+    }
+    fn set_override(&self, key: &str, value: Variant<'_>) -> zbus::fdo::Result<()> {
+        self.object_call("SetOverride")?;
+        assert_eq!(key, "allow-compression");
+        assert_eq!(<&str>::try_from(&value).unwrap(), "asym");
+        self.0.lock().unwrap().calls.push("SetOverride".into());
+        Ok(())
     }
     #[zbus(property, name = "last_used_timestamp")]
     fn last_used_timestamp(&self) -> u64 {
@@ -707,4 +737,68 @@ async fn t_m1b_portal_mock_unverified_open_url() {
     );
     assert!(decode_file_uri("file://remote/tmp/a.ovpn").is_err());
     assert!(decode_file_uri("file:///tmp/a%00.ovpn").is_err());
+}
+
+// T-M5m: chờ object bằng lời gọi đọc; tuyệt đối không gửi lại lệnh ghi.
+#[tokio::test]
+async fn t_m5m_remove_cold_object() {
+    let h = Harness::new().await;
+    h.state.lock().unwrap().object_cold = 2;
+    assert_eq!(h.bus.remove_profile(CP).await, Ok(()));
+    let s = h.state.lock().unwrap();
+    assert_eq!(s.successful_removes, 1);
+    assert_eq!(
+        s.object_calls,
+        vec![
+            "import_timestamp",
+            "import_timestamp",
+            "import_timestamp",
+            "Remove"
+        ]
+    );
+}
+#[tokio::test]
+async fn t_m5m_remove_missing_object() {
+    let h = Harness::new().await;
+    h.state.lock().unwrap().object_missing = true;
+    assert_eq!(h.bus.remove_profile(CP).await, Err(DbusError::NotFound));
+    let s = h.state.lock().unwrap();
+    assert_eq!(s.object_calls, vec!["import_timestamp"; 5]);
+    assert_eq!(s.successful_removes, 0);
+    assert!(s.calls.is_empty());
+}
+#[tokio::test]
+async fn t_m5m_compression_cold_or_missing_object() {
+    for missing in [false, true] {
+        let h = Harness::new().await;
+        {
+            let mut s = h.state.lock().unwrap();
+            s.object_cold = 2;
+            s.object_missing = missing;
+        }
+        assert_eq!(
+            h.bus.allow_server_compression(CP).await,
+            if missing {
+                Err(DbusError::NotFound)
+            } else {
+                Ok(())
+            }
+        );
+        let s = h.state.lock().unwrap();
+        if missing {
+            assert_eq!(s.object_calls, vec!["import_timestamp"; 5]);
+            assert!(s.calls.is_empty());
+        } else {
+            assert_eq!(
+                s.object_calls,
+                vec![
+                    "import_timestamp",
+                    "import_timestamp",
+                    "import_timestamp",
+                    "SetOverride"
+                ]
+            );
+            assert_eq!(s.calls, vec!["SetOverride"]);
+        }
+    }
 }
