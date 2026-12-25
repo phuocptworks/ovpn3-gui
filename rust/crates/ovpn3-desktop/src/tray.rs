@@ -103,11 +103,7 @@ fn apply_tray(app: &tauri::AppHandle, snapshot: &AppSnapshotDto) {
         let _ = set_menu_text(
             &items,
             &items.status,
-            format!(
-                "{} {}",
-                snapshot.sessions.len(),
-                if en { "VPN sessions" } else { "phiên VPN" }
-            ),
+            session_count_label(snapshot.sessions.len(), en),
         );
         for (i, item) in items.slots.iter().enumerate() {
             let session = snapshot.sessions.get(i);
@@ -209,4 +205,35 @@ fn set_menu_text(
         item.set_text(value)?;
     }
     Ok(())
+}
+
+fn session_count_label(count: usize, en: bool) -> String {
+    let label = match (en, count) {
+        (true, 1) => "VPN session",
+        (true, _) => "VPN sessions",
+        (false, _) => "phiên VPN",
+    };
+    format!("{count} {label}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::session_count_label;
+
+    #[test]
+    fn session_counts_en() {
+        assert_eq!(session_count_label(0, true), "0 VPN sessions");
+        assert_eq!(session_count_label(1, true), "1 VPN session");
+        assert_eq!(session_count_label(2, true), "2 VPN sessions");
+    }
+
+    #[test]
+    fn session_counts_vi() {
+        for count in [0, 1, 2] {
+            assert_eq!(
+                session_count_label(count, false),
+                format!("{count} phiên VPN")
+            );
+        }
+    }
 }

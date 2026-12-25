@@ -122,6 +122,50 @@ test("T-M3-I18N-PARITY: 100% VI/EN key parity across UI, 6 log codes, 2 notices,
   assert.equal(formatUptime(null), "—");
 });
 
+const singularCases = [
+  ["statusActiveCount", "{count} active VPNs", "{count} active VPN", "1 VPN đang hoạt động"],
+  ["searchManagePlaceholder", "Search in {count} profiles...", "Search in {count} profile...", "Tìm trong 1 profile..."],
+  ["searchMatchCount", "{count} matching profiles", "{count} matching profile", "1 profile phù hợp"],
+  ["logPreviewCount", "{count} selected lines", "{count} selected line", "1 dòng đã chọn"],
+  ["logCopiedToast", "Copied {count} entries.", "Copied {count} entry.", "Đã sao chép 1 mục."],
+];
+for (const [key, plural, singular, vietnamese] of singularCases) {
+  for (const count of [0, 1, 2]) {
+    test(`T-M5n: en.${key} count=${count}`, () => {
+      assert.equal(t("en", key, { count }), (count === 1 ? singular : plural).replace("{count}", count));
+    });
+  }
+  test(`T-M5n: vi.${key} giữ nguyên ở count=1`, () => {
+    assert.equal(t("vi", key, { count: 1 }), vietnamese);
+  });
+}
+
+for (const total of [0, 1, 2]) {
+  for (const selected of [0, 1]) {
+    test(`T-M5n-2: en.logStatusSummary total=${total} selected=${selected}`, () => {
+      const noun = total === 1 ? "event" : "events";
+      assert.equal(t("en", "logStatusSummary", { total, selected }), `${total} ${noun} · ${selected} selected`);
+    });
+  }
+}
+for (const selected of [0, 1]) {
+  test(`T-M5n-2: vi.logStatusSummary total=1 selected=${selected}`, () => {
+    assert.equal(t("vi", "logStatusSummary", { total: 1, selected }), `1 sự kiện · Đã chọn ${selected}`);
+  });
+}
+
+test("T-M5n: list-status-label hiển thị tiếng Anh số ít với một VPN đã lên", () => {
+  const { byId, ctrl } = createControllerHarness();
+  ctrl.applySnapshot(baseSnapshot({
+    settings: { language: "en" },
+    layout_count: 1,
+    recommended_layout: "list",
+    list_browse_mode: true,
+    sessions: [{ session_id: "/s/1", config_path: "/c/1", config_name: "A", phase: "connected", is_external: false, can_stop: true }],
+  }));
+  assert.equal(byId.get("list-status-label").textContent, "1 active VPN");
+});
+
 // ── T-M3-VI-FOLD ────────────────────────────────────────────────────────
 test("T-M3-VI-FOLD: Vietnamese diacritic folding search matches Hà Nội / Đà Nẵng", () => {
   assert.equal(foldVietnamese("Hà Nội · Nội bộ"), "ha noi · noi bo");

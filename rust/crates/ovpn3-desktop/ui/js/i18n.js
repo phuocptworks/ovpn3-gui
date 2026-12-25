@@ -532,9 +532,22 @@ export function normalizeLang(lang) {
   return lang === "en" ? "en" : "vi";
 }
 
+const SINGULAR_MESSAGES = {
+  en: {
+    statusActiveCount: "{count} active VPN",
+    searchManagePlaceholder: "Search in {count} profile...",
+    searchMatchCount: "{count} matching profile",
+    logPreviewCount: "{count} selected line",
+    logCopiedToast: "Copied {count} entry.",
+    logStatusSummary: "{total} event · {selected} selected",
+  },
+};
+
 export function t(lang, key, params = {}) {
-  const dict = MESSAGES[normalizeLang(lang)] || MESSAGES.vi;
-  let template = dict[key];
+  const selectedLang = normalizeLang(lang);
+  const dict = MESSAGES[selectedLang];
+  const count = key === "logStatusSummary" ? params.total : params.count;
+  let template = (count === 1 ? SINGULAR_MESSAGES[selectedLang]?.[key] : undefined) ?? dict[key];
   if (template === undefined) {
     template = MESSAGES.vi[key] ?? key;
   }

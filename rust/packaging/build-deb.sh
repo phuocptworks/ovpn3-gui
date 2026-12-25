@@ -134,6 +134,7 @@ chmod 0644 "$work/usr/share/doc/$pkg/copyright"
 
 {
     printf '%s (%s) noble; urgency=medium\n\n' "$pkg" "$version"
+    printf '  * Sửa số ít cho sáu nhãn UI và số phiên trên tray tiếng Anh.\n'
     printf '  * Chờ configmgr tải profile trước khi xóa hoặc bật nén từ máy chủ.\n'
     printf '  * Fix Settings and log switches ignoring clicks on their tracks.\n'
     printf '  * Report failed and dropped connections; recognise sessions that are gone.\n'
