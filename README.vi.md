@@ -1,15 +1,10 @@
+![ovpn3-gui: giao diện desktop không chính thức cho OpenVPN 3 trên Linux, gồm VPN đang hoạt động và hộp nhập OTP (dữ liệu mẫu)](assets/hero-vi.png)
+
 # ovpn3-gui
 
 [English](README.md)
 
-<img src="assets/app-icon/openvpn3-gui-128.png" width="64" alt="Biểu tượng ovpn3-gui">
-
 `ovpn3-gui` là ứng dụng desktop Linux không chính thức cho `openvpn3-client`, được viết bằng Rust và Tauri 2. Ứng dụng quản lý profile `.ovpn`, kết nối nhiều VPN cùng lúc, xác thực OTP, lưu mật khẩu trong Keyring hệ thống, hiển thị biểu đồ lưu lượng trực tiếp và chạy trên khay hệ thống qua D-Bus API của OpenVPN 3.
-
-<p>
-  <img src="assets/screenshots/main-list.png" width="360" alt="VPN đang hoạt động và danh sách profile (dữ liệu mẫu)">
-  <img src="assets/screenshots/otp-prompt.png" width="360" alt="Hộp thoại nhập mã OTP (dữ liệu mẫu)">
-</p>
 
 ## Yêu cầu
 
