@@ -29,6 +29,10 @@ Preflight nén chạy sau khi chấp nhận lượt bấm và nhả khóa, trư�
 
 Banner info `compression_notices` mang path/name, tồn tại trong bộ nhớ qua refresh và đóng riêng theo profile ở UI. Không thay đổi OTP counters hoặc saved_suspect do lỗi nén. Kiểm tra bổ sung: unit scanner, mock bus thứ tự SetOverride/NewTunnel và các điều kiện bỏ qua/lỗi, DOM harness VI/EN và đóng banner.
 
+### Trạng thái phiên và form xác thực
+
+Màn Quản lý profile và Chi tiết lấy nhãn từ `sessionStatusKey(session)` theo `phase`, không suy từ việc phiên có `device_name` hay không. Form đăng nhập, passphrase và xác thực web tự mở khi đang ở màn chính, Quản lý hoặc Chi tiết (`AUTH_AUTO_OPEN_SUBVIEWS`). Các màn đang nhập dở như Thêm profile, Sửa đăng nhập, Cài đặt thì không bị chuyển. Người dùng đã bấm quay lại thì form không tự mở lại trong cùng round; nút Xác thực ở Chi tiết và màn chính mở lại form. Passphrase của private key không được lưu vào Keyring.
+
 ### Nhãn số lượng trong giao diện
 
 `ui/js/i18n.js` trong `crates/ovpn3-desktop/` giữ hai bộ khóa VI/EN giống nhau. `t()` chọn biến thể trong `SINGULAR_MESSAGES` của ngôn ngữ hiện tại khi `params.count === 1` (riêng `logStatusSummary` dùng `params.total === 1`); các số lượng khác dùng chuỗi gốc. Sáu nhãn UI tiếng Anh có biến thể số ít; nhãn số phiên trên tray cũng dùng số ít ở một. Tiếng Việt giữ nguyên. Hàm thuần `session_count_label()` trong `src/tray.rs` có unit test EN/VI cho 0, 1 và 2 phiên. Kiểm tra bằng `node --test crates/ovpn3-desktop/ui/tests/ui.test.mjs`.

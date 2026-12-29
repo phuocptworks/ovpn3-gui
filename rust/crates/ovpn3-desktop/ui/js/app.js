@@ -82,6 +82,26 @@ export function pendingStatusKey(snapshot) {
   return null;
 }
 
+/** Khóa i18n cho trạng thái thật của một phiên; phiên chưa lên không bao giờ được ghi là "Đã kết nối". */
+export function sessionStatusKey(session) {
+  return {
+    connected: "statusConnected",
+    reconnecting: "statusReconnecting",
+    connecting: "statusConnecting",
+    resuming: "statusConnecting",
+    waiting: "statusWaiting",
+    disconnecting: "statusDisconnecting",
+    paused: "statusPaused",
+    failed: "statusFailed",
+    auth_failed: "statusFailed",
+    done: "statusDisconnected",
+    ended: "statusDisconnected",
+  }[session?.phase] || "statusUnknown";
+}
+
+/** Các màn được phép tự chuyển sang form xác thực; màn có dữ liệu đang nhập dở thì không. */
+const AUTH_AUTO_OPEN_SUBVIEWS = [null, "manage", "detail"];
+
 /**
  * Unified Hero session selector (F09): picks first session matching layout_count predicate,
  * falling back to sessions[0] only if none match.
@@ -1383,7 +1403,7 @@ export function createAppController(rootDoc = document) {
     const favCount = snap.profiles.filter((p) => p.favorite).length;
     setText(
       $("manage-summary"),
-      t(lang, "manageSummary", { favs: favCount, active: snap.sessions.length })
+      t(lang, "manageSummary", { favs: favCount, active: countUpSessions(snap) })
     );
     applyReadonlyButton($("btn-manage-add"), Boolean(snap.readonly), lang);
   }
@@ -1424,13 +1444,14 @@ export function createAppController(rootDoc = document) {
       setVisible(dot, true);
       dot.classList.toggle("dot-on", activeSession.phase === "connected");
       dot.classList.toggle("dot-warn", activeSession.phase !== "connected");
-      meta.classList.add("is-active");
-      meta.classList.remove("is-warn");
+      const isUp = activeSession.phase === "connected";
+      meta.classList.toggle("is-active", isUp);
+      meta.classList.toggle("is-warn", !isUp);
       setText(
         meta,
-        activeSession.device_name
+        isUp && activeSession.device_name
           ? t(lang, "activeViaDevice", { device: activeSession.device_name })
-          : t(lang, "statusConnected")
+          : t(lang, sessionStatusKey(activeSession))
       );
     } else {
       setVisible(dot, false);
@@ -1464,6 +1485,12 @@ export function createAppController(rootDoc = document) {
     render();
   }
 
+  /** Lượt xác thực đang chờ người dùng của phiên này, null nếu không có hoặc phiên đang được ngắt. */
+  function findPendingPrompt(snap, session) {
+    if (session?.phase !== "waiting" || state.pendingDisconnects.has(session.session_id)) return null;
+    return (snap?.auth_prompts || []).find((p) => p.session_id === session.session_id) || null;
+  }
+
   function renderDetail() {
     const snap = state.snapshot;
     const lang = getLang();
@@ -1481,13 +1508,16 @@ export function createAppController(rootDoc = document) {
       : "";
     setText($("detail-name"), profile.name);
     const detailStatusEl = $("detail-status");
-    detailStatusEl?.classList.toggle("is-warn", Boolean(detailWarnText));
+    detailStatusEl?.classList.toggle(
+      "is-warn",
+      Boolean(detailWarnText || (activeSession && activeSession.phase !== "connected"))
+    );
     setText(
       detailStatusEl,
       activeSession
-        ? activeSession.device_name
+        ? activeSession.phase === "connected" && activeSession.device_name
           ? t(lang, "activeViaDevice", { device: activeSession.device_name })
-          : t(lang, "statusConnected")
+          : t(lang, sessionStatusKey(activeSession))
         : unknownAttempt
           ? t(lang, "attemptUnknownHint")
           : detailWarnText || t(lang, "statusDisconnected")
@@ -1531,7 +1561,11 @@ export function createAppController(rootDoc = document) {
 
     const actionBtn = $("btn-detail-action");
     if (actionBtn) {
-      if (activeSession) {
+      if (activeSession && findPendingPrompt(snap, activeSession)) {
+        setText(actionBtn, t(lang, "authenticate"));
+        actionBtn.className = "btn btn-primary btn-full";
+        applyReadonlyButton(actionBtn, Boolean(snap.readonly), lang);
+      } else if (activeSession) {
         const isDisc =
           activeSession.phase === "disconnecting" ||
           state.pendingDisconnects.has(activeSession.session_id);
@@ -1721,7 +1755,7 @@ export function createAppController(rootDoc = document) {
         !isLegacyKeyringModalPrompt(p) &&
         !state.dismissedPromptKeys.has(`${p.step}:${p.session_id}:${p.round}`)
     );
-    if (inlinePrompt && state.subview === null) {
+    if (inlinePrompt && AUTH_AUTO_OPEN_SUBVIEWS.includes(state.subview)) {
       state.activeAuthSessionId = inlinePrompt.session_id;
       state.subview = "auth";
     } else if (state.subview === "auth") {
@@ -2837,7 +2871,8 @@ export function createAppController(rootDoc = document) {
       const p = (state.snapshot?.profiles || []).find((x) => x.path === state.detailProfilePath);
       if (!p) return;
       const active = (state.snapshot?.sessions || []).find((s) => s.config_path === p.path);
-      if (active) handleDisconnect(active.session_id);
+      if (active && findPendingPrompt(state.snapshot, active)) openAuthForSession(active.session_id);
+      else if (active) handleDisconnect(active.session_id);
       else if (findUnknownAttempt(state.snapshot, p.path)) handleCancelAttempt(p.path);
       else handleConnect(p.path);
     });

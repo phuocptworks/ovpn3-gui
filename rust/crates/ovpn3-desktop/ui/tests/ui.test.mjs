@@ -43,6 +43,7 @@ import {
   SLOW_CONNECT_MS,
   pendingStatusKey,
   isLayoutActiveSession,
+  sessionStatusKey,
   selectHeroSession,
   findUnknownAttempt,
   resolvePrimaryLayout,
@@ -2208,3 +2209,65 @@ for (const stylesheet of ["main.css", "logs.css"]) {
       "Lớp trang trí phải nhường click cho input");
   });
 }
+
+// ── Phiên chờ passphrase khi người dùng đang ở Quản lý profile hoặc màn chi tiết ──
+const waitingKeySnapshot = (lang = "vi", over = {}) => {
+  const snap = baseSnapshot({
+    sessions: [{ session_id: "/s/pk", config_path: "/c/1", config_name: "vpn-office", phase: "waiting", device_name: "", is_external: false, can_stop: true, ...over }],
+    auth_prompts: [{
+      session_id: "/s/pk", round: 1, step: "typed",
+      slots: [{ name: "pk_passphrase", label: "Private key passphrase", purpose: "PrivateKeyPassphrase", echo: false, secret: true }],
+    }],
+  });
+  snap.settings = { ...snap.settings, language: lang };
+  return snap;
+};
+
+test("Chờ passphrase: form tự mở từ màn chính, Quản lý profile và chi tiết, không cướp màn đang nhập dở", () => {
+  for (const [from, opens] of [[null, true], ["manage", true], ["detail", true], ["settings", false], ["import", false], ["editCredentials", false]]) {
+    const { byId, ctrl } = createControllerHarness();
+    ctrl.applySnapshot(baseSnapshot({ sessions: [], auth_prompts: [] }));
+    ctrl.state.detailProfilePath = "/c/1";
+    if (from === "import") ctrl.state.importDraft.active = true;
+    ctrl.state.subview = from;
+    ctrl.applySnapshot(waitingKeySnapshot());
+    assert.equal(ctrl.state.subview === "auth", opens, `từ ${from}`);
+    if (opens) {
+      assert.equal(byId.get("auth-typed-form").classList.contains("hidden"), false);
+      assert.equal(byId.get("auth-heading").textContent, t("vi", "typedPrivateKeyHeading"));
+    }
+  }
+});
+
+test("Chờ passphrase: đã quay lại thì không tự mở nữa, nhãn đúng và nút Xác thực mở lại form (VI/EN)", () => {
+  for (const lang of ["vi", "en"]) {
+    const { byId, ctrl } = createControllerHarness(["manage-profiles-rows", "manage-summary"]);
+    ctrl.state.dismissedPromptKeys.add("typed:/s/pk:1");
+    ctrl.state.subview = "manage";
+    ctrl.applySnapshot(waitingKeySnapshot(lang));
+    assert.equal(ctrl.state.subview, "manage");
+    const meta = byId.get("manage-profiles-rows").children[0].querySelector(".js-meta");
+    assert.equal(meta.textContent, t(lang, "statusWaiting"));
+    assert.equal(meta.classList.contains("is-warn"), true);
+    assert.equal(meta.classList.contains("is-active"), false);
+    assert.ok(byId.get("manage-summary").textContent.includes(lang === "vi" ? "0 đang hoạt động" : "0 active"));
+
+    ctrl.state.subview = "detail";
+    ctrl.state.detailProfilePath = "/c/1";
+    ctrl.render();
+    assert.equal(byId.get("detail-status").textContent, t(lang, "statusWaiting"));
+    assert.equal(byId.get("btn-detail-action").textContent, t(lang, "authenticate"));
+    const btn = byId.get("btn-detail-action");
+    btn.dispatchEvent({ type: "click", currentTarget: btn });
+    assert.equal(ctrl.state.subview, "auth");
+  }
+});
+
+test("Nhãn phiên: chỉ phase connected mới ghi đã kết nối", () => {
+  assert.equal(sessionStatusKey({ phase: "connected" }), "statusConnected");
+  for (const phase of ["reconnecting", "connecting", "resuming", "waiting", "disconnecting", "paused", "failed", "auth_failed", "done", "ended", "la", undefined]) {
+    const key = sessionStatusKey({ phase });
+    assert.notEqual(key, "statusConnected", String(phase));
+    assert.ok(MESSAGES.vi[key] && MESSAGES.en[key], key);
+  }
+});
