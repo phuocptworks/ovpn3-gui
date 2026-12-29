@@ -96,8 +96,11 @@ pub async fn import_profile(
     service: tauri::State<'_, AppService>,
     name: String,
     path: String,
+    sites: Option<Vec<String>>,
 ) -> Result<String, ApiError> {
-    service.import_profile(&name, &path).await
+    service
+        .import_profile_with_sites(&name, &path, sites.unwrap_or_default())
+        .await
 }
 #[tauri::command]
 pub async fn delete_profile(
@@ -245,4 +248,40 @@ pub async fn open_web_auth(
     handle: String,
 ) -> Result<(), ApiError> {
     service.open_web_auth(&handle).await
+}
+
+#[tauri::command]
+pub async fn get_profile_sites(
+    service: tauri::State<'_, AppService>,
+    config_path: String,
+) -> Result<ovpn3_core::sites::SiteList, ApiError> {
+    service.get_profile_sites(&config_path).await
+}
+#[tauri::command]
+pub async fn evaluate_sites(
+    service: tauri::State<'_, AppService>,
+    managed: Vec<String>,
+    fixed: Vec<String>,
+    paste: String,
+    merge: Option<String>,
+    exclude: Option<String>,
+) -> Result<ovpn3_core::sites::SiteList, ApiError> {
+    service
+        .evaluate_sites(managed, fixed, paste, merge, exclude)
+        .await
+}
+#[tauri::command]
+pub async fn save_profile_sites(
+    service: tauri::State<'_, AppService>,
+    config_path: String,
+    sites: Vec<String>,
+) -> Result<String, ApiError> {
+    service.save_profile_sites(&config_path, sites).await
+}
+#[tauri::command]
+pub async fn reconnect_profile(
+    service: tauri::State<'_, AppService>,
+    config_path: String,
+) -> Result<(), ApiError> {
+    service.reconnect_profile(&config_path).await
 }

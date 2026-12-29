@@ -60,8 +60,51 @@ pub struct Config {
     pub last_selected_profile: String,
     pub settings: Settings,
     pub profiles: BTreeMap<String, Profile>,
+    pub vpn_sites: BTreeMap<String, SitesProfile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sites_swap: Option<SitesSwap>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sites_import: Option<SitesImport>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SitesProfile {
+    pub name: String,
+    pub import_timestamp: u64,
+    pub domains: Vec<String>,
+}
+/// Journal chỉ giữ identity và metadata, không giữ text profile hoặc mật khẩu.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SitesSwap {
+    pub old: ovpn3_core::model::ProfileKey,
+    pub name: String,
+    pub temporary_name: String,
+    pub new: Option<ovpn3_core::model::ProfileKey>,
+    pub ready: bool,
+    pub removal_started: bool,
+    #[serde(default)]
+    pub cleanup_started: bool,
+    #[serde(default)]
+    pub mutation_sent_at: Option<u64>,
+    pub migrated: bool,
+    pub bound_migrated: bool,
+    pub favorite_migrated: bool,
+    pub selected_migrated: bool,
+    pub sites: Vec<String>,
+}
+/// Import có sites giữ journal trước Import để không mất danh sách khi ghi metadata lỗi.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SitesImport {
+    pub owner_uid: u32,
+    pub name: String,
+    pub temporary_name: String,
+    pub new: Option<ovpn3_core::model::ProfileKey>,
+    pub cleanup_started: bool,
+    #[serde(default)]
+    pub mutation_sent_at: Option<u64>,
+    pub sites: Vec<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]

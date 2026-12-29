@@ -1,4 +1,6 @@
-//! Biên điều phối headless. Chỉ xóa metadata sau khi daemon xác nhận Remove.
+#[path = "sites_service.rs"]
+mod sites_service;
+// Biên điều phối headless. Chỉ xóa metadata sau khi daemon xác nhận Remove.
 use crate::dto::*;
 use crate::{
     config_store::ConfigStore,
@@ -78,6 +80,7 @@ struct LiveCache {
     last_config_owner: Option<String>,
     config_refresh_failed: bool,
     config_retry_after: Option<std::time::Instant>,
+    sites_recovery_error: Option<ApiError>,
     disconnected_paths: HashMap<String, std::time::Instant>,
     seq: u64,
     last_emitted_log_seq: u64,
@@ -90,6 +93,8 @@ struct LiveCache {
     otp_reject_streak: HashMap<ProfileKey, u8>,
     start: std::time::Instant,
     metadata: HashMap<ProfileKey, Option<ovpn3_core::ovpn_meta::OvpnMeta>>,
+    site_domains: HashMap<ProfileKey, Vec<String>>,
+    dns_checked: HashMap<SessionRef, bool>,
     snapshot: AppSnapshotDto,
     telemetry: TelemetryTickDto,
     logs: ovpn3_core::event_log::EventLog,
@@ -111,6 +116,7 @@ impl Default for LiveCache {
             last_config_owner: None,
             config_refresh_failed: false,
             config_retry_after: None,
+            sites_recovery_error: None,
             disconnected_paths: HashMap::new(),
             seq: 0,
             last_emitted_log_seq: 0,
@@ -123,6 +129,8 @@ impl Default for LiveCache {
             otp_reject_streak: HashMap::new(),
             start: std::time::Instant::now(),
             metadata: HashMap::new(),
+            site_domains: HashMap::new(),
+            dns_checked: HashMap::new(),
             snapshot,
             telemetry: TelemetryTickDto { sessions: vec![] },
             logs: Default::default(),
@@ -163,6 +171,8 @@ pub struct AppService {
     cache: Arc<Mutex<LiveCache>>,
     inflight: Arc<std::sync::atomic::AtomicUsize>,
     refresh_lock: Arc<Mutex<()>>,
+    sites_reconnecting: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    sites_clock: Arc<dyn Fn() -> u64 + Send + Sync>,
 }
 
 impl From<DbusError> for ApiError {
@@ -216,6 +226,8 @@ impl AppService {
         fixture.snapshot.readonly = readonly;
         Ok(Self {
             refresh_lock: Arc::default(),
+            sites_reconnecting: Arc::default(),
+            sites_clock: sites_service::clock(),
             inflight: Arc::default(),
             cache: Arc::default(),
             presentation: Arc::default(),
@@ -226,7 +238,21 @@ impl AppService {
         })
     }
 
-    pub async fn live(mut state: LiveState, readonly: bool) -> Result<Self, ApiError> {
+    pub async fn live(state: LiveState, readonly: bool) -> Result<Self, ApiError> {
+        Self::live_with_sites_clock(state, readonly, sites_service::clock()).await
+    }
+
+    /// Tiêm đồng hồ giây để kiểm thử recovery mà không chờ thời gian thực.
+    pub async fn live_with_sites_clock(
+        mut state: LiveState,
+        readonly: bool,
+        sites_clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+    ) -> Result<Self, ApiError> {
+        let recovery_error = if !readonly {
+            sites_service::recover(&state, &*sites_clock).await.err()
+        } else {
+            None
+        };
         let mut config = state
             .config
             .load()
@@ -248,8 +274,14 @@ impl AppService {
         }
         let mut cache = LiveCache::default();
         cache.snapshot.readonly = readonly;
+        cache.sites_recovery_error = recovery_error.clone();
+        if let Some(error) = recovery_error {
+            cache.snapshot.errors.push(error);
+        }
         Ok(Self {
             refresh_lock: Arc::default(),
+            sites_reconnecting: Arc::default(),
+            sites_clock,
             inflight: Arc::default(),
             cache: Arc::new(Mutex::new(cache)),
             presentation: Arc::default(),
@@ -324,8 +356,33 @@ impl AppService {
         Ok(result)
     }
     pub async fn connect_profile(&self, config_path: &str) -> Result<(), ApiError> {
+        self.connect_profile_inner(config_path, false).await
+    }
+    async fn connect_profile_inner(
+        &self,
+        config_path: &str,
+        reconnect: bool,
+    ) -> Result<(), ApiError> {
+        if !reconnect
+            && self
+                .sites_reconnecting
+                .lock()
+                .expect("reconnect lock")
+                .contains(config_path)
+        {
+            return Err(ApiError::new(ErrorCode::SitesBusy));
+        }
         self.guard_mutation().await?;
         let mut state = self.state.lock().await;
+        if !reconnect
+            && self
+                .sites_reconnecting
+                .lock()
+                .expect("reconnect lock")
+                .contains(config_path)
+        {
+            return Err(ApiError::new(ErrorCode::SitesBusy));
+        }
         if let Backend::Live(live) = &mut state.backend {
             let profile = live
                 .coordinator
@@ -335,6 +392,15 @@ impl AppService {
                 .find(|p| p.key.path == config_path)
                 .cloned()
                 .ok_or_else(|| ApiError::new(ErrorCode::NotFound))?;
+            sites_service::guard_connect(live, &profile).await?;
+            if self.cache.lock().await.snapshot.sessions.iter().any(|s| {
+                s.config_path.is_none()
+                    && s.config_name.as_deref() == Some(&profile.name)
+                    && s.phase != "done"
+                    && s.phase != "ended"
+            }) {
+                return Err(ApiError::new(ErrorCode::SitesAmbiguousName));
+            }
             let effect = live
                 .coordinator
                 .connect(&profile.key)
@@ -1167,7 +1233,11 @@ impl AppService {
             _ => ApiError::new(ErrorCode::InvalidInput),
         })?;
         let path = std::path::Path::new(path);
+        let sites = ovpn3_core::sites::domains(
+            std::str::from_utf8(&bytes).map_err(|_| ApiError::new(ErrorCode::InvalidInput))?,
+        );
         Ok(crate::dto::OvpnPreviewDto {
+            sites,
             filename: path
                 .file_name()
                 .unwrap_or_default()
@@ -1188,6 +1258,16 @@ impl AppService {
         })
     }
     pub async fn import_profile(&self, name: &str, path: &str) -> Result<String, ApiError> {
+        self.import_profile_with_sites(name, path, vec![]).await
+    }
+    pub async fn import_profile_with_sites(
+        &self,
+        name: &str,
+        path: &str,
+        sites: Vec<String>,
+    ) -> Result<String, ApiError> {
+        let sites = ovpn3_core::sites::validated(&sites)
+            .map_err(|_| ApiError::new(ErrorCode::InvalidInput))?;
         self.guard_mutation().await?;
         self.preview_ovpn_file(path).await?;
         let state = self.state.lock().await;
@@ -1207,10 +1287,30 @@ impl AppService {
             })?;
             let text =
                 std::str::from_utf8(&bytes).map_err(|_| ApiError::new(ErrorCode::InvalidInput))?;
-            let result = live.bus.import_profile(name, text).await?;
+            let existing = ovpn3_core::sites::domains(text);
+            let managed: Vec<_> = sites
+                .into_iter()
+                .filter(|h| !existing.contains(h))
+                .collect();
+            if existing.len() + managed.len() > ovpn3_core::sites::MAX_SITES {
+                return Err(ApiError::new(ErrorCode::InvalidInput));
+            }
+            let updated = zeroize::Zeroizing::new(ovpn3_core::sites::rewrite(text, &[], &managed));
+            ovpn3_core::ovpn_meta::parse(updated.as_bytes())
+                .map_err(|_| ApiError::new(ErrorCode::InvalidInput))?;
+            let result = if managed.is_empty() {
+                sites_service::recover(live, &*self.sites_clock).await?;
+                live.bus
+                    .import_profile(name, &updated)
+                    .await
+                    .map_err(ApiError::from)
+            } else {
+                sites_service::import_with_sites(live, name, &updated, managed, &*self.sites_clock)
+                    .await
+            };
             drop(state);
             self.publish_after_action().await?;
-            return Ok(result);
+            return result;
         }
         drop(state);
         self.fixture_mut(|f| f.import_profile(name)).await
@@ -1944,6 +2044,26 @@ impl AppService {
         let Backend::Live(live) = &mut state.backend else {
             return Ok(true);
         };
+        let pending_sites = !readonly && sites_service::has_journal(live)?;
+        let recovery_error = if pending_sites {
+            sites_service::recover(live, &*self.sites_clock).await.err()
+        } else {
+            None
+        };
+        {
+            let mut cache = self.cache.lock().await;
+            if let Some(previous) = cache.sites_recovery_error.take() {
+                cache.snapshot.errors.retain(|e| *e != previous);
+            }
+            cache.sites_recovery_error = recovery_error.clone();
+            if let Some(error) = recovery_error {
+                if !cache.snapshot.errors.contains(&error) {
+                    cache.snapshot.errors.push(error);
+                }
+            }
+        }
+        // Recovery có thể vừa dọn object; đọc lại danh sách ngay trong cùng lượt refresh.
+        let refresh_configs = refresh_configs || pending_sites;
         let bus = live.bus.clone();
         let previous_profiles = live.coordinator.view().profiles.clone();
         let previous_sessions = live.coordinator.view().sessions.clone();
@@ -2137,9 +2257,12 @@ impl AppService {
             for p in &profiles {
                 if !cache.metadata.contains_key(&p.key) {
                     let meta = match live.bus.fetch_config_text(&p.key.path).await {
-                        Ok(text) => text
-                            .map(zeroize::Zeroizing::new)
-                            .and_then(|t| ovpn3_core::ovpn_meta::parse(t.as_bytes()).ok()),
+                        Ok(text) => text.map(zeroize::Zeroizing::new).and_then(|t| {
+                            cache
+                                .site_domains
+                                .insert(p.key.clone(), ovpn3_core::sites::domains(&t));
+                            ovpn3_core::ovpn_meta::parse(t.as_bytes()).ok()
+                        }),
                         Err(e) => {
                             cache.config_refresh_failed = true;
                             return Err(e.into());
@@ -2174,10 +2297,12 @@ impl AppService {
                             session_created: 0,
                         },
                     ),
-                    profile: profiles
-                        .iter()
-                        .find(|p| Some(&p.key.path) == s.config_path.as_ref())
-                        .map(|p| p.key.clone()),
+                    profile: ovpn3_core::model::profile_for_session(
+                        &profiles,
+                        s.config_path.as_deref(),
+                        s.details.as_ref().map(|d| d.config_name.as_str()),
+                    )
+                    .map(|p| p.key.clone()),
                     phase: s
                         .details
                         .as_ref()
@@ -2613,6 +2738,9 @@ impl AppService {
                     path: p.key.path.clone(),
                     name: p.name.clone(),
                     usable: p.usable,
+                    site_count: cache.site_domains.get(&p.key).map_or(0, |d| {
+                        d.iter().collect::<std::collections::HashSet<_>>().len()
+                    }),
                     favorite: config.settings.favorites.contains(&p.key.path)
                         || config.settings.favorites.contains(&p.name),
                     remember: saved.is_some_and(|m| m.remember),
@@ -2641,6 +2769,53 @@ impl AppService {
                 }
             })
             .collect();
+        cache
+            .dns_checked
+            .retain(|key, _| core_sessions.iter().any(|s| s.reference == *key));
+        for s in &core_sessions {
+            if s.phase != Phase::Connected || cache.dns_checked.contains_key(&s.reference) {
+                continue;
+            }
+            let Some(key) = s.profile.as_ref() else {
+                continue;
+            };
+            if !config.vpn_sites.get(&key.path).is_some_and(|p| {
+                p.import_timestamp == key.import_timestamp && !p.domains.is_empty()
+            }) {
+                continue;
+            }
+            let Some(device) = sessions
+                .iter()
+                .find(|d| d.path == s.reference.path)
+                .and_then(|s| s.details.as_ref())
+                .map(|d| d.device_name.as_str())
+            else {
+                continue;
+            };
+            if sessions
+                .iter()
+                .find(|d| d.path == s.reference.path)
+                .and_then(|d| d.config_path.as_deref())
+                != Some(key.path.as_str())
+            {
+                continue;
+            }
+            if !device.is_empty()
+                && device
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+            {
+                if let Ok(index) =
+                    std::fs::read_to_string(format!("/sys/class/net/{device}/ifindex"))
+                {
+                    if let Ok(index) = index.trim().parse::<i32>() {
+                        if let Ok(has_dns) = live.bus.link_has_dns(index).await {
+                            cache.dns_checked.insert(s.reference.clone(), !has_dns);
+                        }
+                    }
+                }
+            }
+        }
         let session_dtos = core_sessions
             .iter()
             .map(|s| {
@@ -2692,6 +2867,18 @@ impl AppService {
                     }
                 }
                 SessionDto {
+                    sites_pending: s.profile.as_ref().is_some_and(|key| {
+                        config
+                            .vpn_sites
+                            .get(&key.path)
+                            .is_some_and(|p| p.import_timestamp == key.import_timestamp)
+                            && sessions
+                                .iter()
+                                .find(|raw| raw.path == s.reference.path)
+                                .and_then(|raw| raw.config_path.as_deref())
+                                .is_some_and(|raw| raw != key.path)
+                    }),
+                    sites_no_dns: cache.dns_checked.get(&s.reference) == Some(&true),
                     access_unverified: d.is_none(),
                     session_id: s.reference.path.clone(),
                     config_path: s.profile.as_ref().map(|p| p.path.clone()),
@@ -3397,6 +3584,16 @@ impl AppService {
             loop {
                 interval.tick().await;
                 ticks = ticks.wrapping_add(1);
+                let needs_recovery = {
+                    let state = service.state.lock().await;
+                    !state.readonly
+                        && match &state.backend {
+                            Backend::Live(live) => {
+                                sites_service::has_journal(live).unwrap_or(false)
+                            }
+                            Backend::Fixture(_) => false,
+                        }
+                };
                 let needs_refresh = service
                     .cache
                     .lock()
@@ -3440,6 +3637,7 @@ impl AppService {
                     )
                 };
                 if (retry_full
+                    || needs_recovery
                     || (needs_refresh && (!only_external_waiting || ticks.is_multiple_of(5))))
                     && service.refresh_live_mode(retry_full).await.is_ok()
                 {

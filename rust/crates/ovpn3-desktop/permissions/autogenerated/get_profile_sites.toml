@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-profile-sites"
+description = "Enables the get_profile_sites command without any pre-configured scope."
+commands.allow = ["get_profile_sites"]
+
+[[permission]]
+identifier = "deny-get-profile-sites"
+description = "Denies the get_profile_sites command without any pre-configured scope."
+commands.deny = ["get_profile_sites"]

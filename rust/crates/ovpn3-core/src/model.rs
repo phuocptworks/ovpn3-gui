@@ -159,3 +159,55 @@ impl ViewState {
         }
     }
 }
+
+/// Path thắng trước; chỉ fallback bằng tên duy nhất khi path gốc không còn.
+pub fn profile_for_session<'a>(
+    profiles: &'a [ConfigRef],
+    path: Option<&str>,
+    name: Option<&str>,
+) -> Option<&'a ConfigRef> {
+    if let Some(profile) = profiles.iter().find(|p| Some(p.key.path.as_str()) == path) {
+        return Some(profile);
+    }
+    let mut matches = profiles.iter().filter(|p| Some(p.name.as_str()) == name);
+    let profile = matches.next()?;
+    matches.next().is_none().then_some(profile)
+}
+
+#[cfg(test)]
+mod sites_session_tests {
+    use super::*;
+    fn profile(path: &str) -> ConfigRef {
+        ConfigRef {
+            key: ProfileKey {
+                owner_uid: 1000,
+                path: path.into(),
+                import_timestamp: 1,
+            },
+            name: "Office".into(),
+            usable: true,
+            access: Access::Current,
+        }
+    }
+    #[test]
+    fn session_mapping_prefers_path_and_falls_back_only_to_unique_name() {
+        let profiles = vec![profile("/new")];
+        assert_eq!(
+            profile_for_session(&profiles, Some("/old"), Some("Office"))
+                .unwrap()
+                .key
+                .path,
+            "/new"
+        );
+        assert!(profile_for_session(&profiles, Some("/old"), Some("Unknown")).is_none());
+        let profiles = vec![profile("/new"), profile("/other")];
+        assert!(profile_for_session(&profiles, Some("/old"), Some("Office")).is_none());
+        assert_eq!(
+            profile_for_session(&profiles, Some("/other"), Some("Office"))
+                .unwrap()
+                .key
+                .path,
+            "/other"
+        );
+    }
+}

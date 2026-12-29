@@ -6,4 +6,5 @@ pub mod enums;
 pub mod event_log;
 pub mod model;
 pub mod ovpn_meta;
+pub mod sites;
 pub mod telemetry;

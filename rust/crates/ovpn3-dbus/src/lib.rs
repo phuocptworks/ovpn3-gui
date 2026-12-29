@@ -7,3 +7,5 @@ pub mod notify;
 pub mod portal;
 pub mod session_mgr;
 pub mod system_watch;
+
+pub mod resolved;

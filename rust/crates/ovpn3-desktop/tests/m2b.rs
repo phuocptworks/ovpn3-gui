@@ -401,9 +401,18 @@ fn t_m2b_capability_split() {
         .filter(|s| s.starts_with("allow-"))
         .cloned()
         .collect();
-    assert_eq!(registered.len(), 29);
+    assert_eq!(registered.len(), 33);
     assert_eq!(registered, allowed);
-    assert_eq!(main.len(), 28);
+    assert_eq!(main.len(), 32);
+    for permission in [
+        "allow-get-profile-sites",
+        "allow-evaluate-sites",
+        "allow-save-profile-sites",
+        "allow-reconnect-profile",
+    ] {
+        assert!(main.contains(permission));
+        assert!(!logs.contains(permission));
+    }
 }
 
 #[tokio::test]

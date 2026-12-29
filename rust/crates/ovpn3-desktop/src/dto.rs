@@ -22,6 +22,8 @@ impl Default for SettingsDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProfileDto {
+    #[serde(default)]
+    pub site_count: usize,
     pub id: String,
     pub path: String,
     pub name: String,
@@ -45,6 +47,10 @@ pub struct ProfileDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionDto {
+    #[serde(default)]
+    pub sites_pending: bool,
+    #[serde(default)]
+    pub sites_no_dns: bool,
     pub session_id: String,
     pub config_path: Option<String>,
     pub config_name: Option<String>,
@@ -127,6 +133,9 @@ pub struct AppSnapshotDto {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ErrorCode {
     Canceled,
+    SitesBusy,
+    SitesAmbiguousName,
+    SitesNotEditable,
     ReadOnly,
     Denied,
     NotFound,
@@ -244,6 +253,8 @@ pub struct LogsResponseDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OvpnPreviewDto {
+    #[serde(default)]
+    pub sites: Vec<String>,
     pub filename: String,
     pub suggested_name: String,
     pub remotes: Vec<String>,

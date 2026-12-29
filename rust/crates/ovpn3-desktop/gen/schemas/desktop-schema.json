@@ -213,6 +213,12 @@
           "markdownDescription": "Enables the disconnect_session command without any pre-configured scope."
         },
         {
+          "description": "Enables the evaluate_sites command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-evaluate-sites",
+          "markdownDescription": "Enables the evaluate_sites command without any pre-configured scope."
+        },
+        {
           "description": "Enables the export_logs_text command without any pre-configured scope.",
           "type": "string",
           "const": "allow-export-logs-text",
@@ -229,6 +235,12 @@
           "type": "string",
           "const": "allow-get-logs",
           "markdownDescription": "Enables the get_logs command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_profile_sites command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-profile-sites",
+          "markdownDescription": "Enables the get_profile_sites command without any pre-configured scope."
         },
         {
           "description": "Enables the get_snapshot command without any pre-configured scope.",
@@ -291,6 +303,12 @@
           "markdownDescription": "Enables the preview_ovpn_file command without any pre-configured scope."
         },
         {
+          "description": "Enables the reconnect_profile command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-reconnect-profile",
+          "markdownDescription": "Enables the reconnect_profile command without any pre-configured scope."
+        },
+        {
           "description": "Enables the refresh_snapshot command without any pre-configured scope.",
           "type": "string",
           "const": "allow-refresh-snapshot",
@@ -313,6 +331,12 @@
           "type": "string",
           "const": "allow-save-credentials",
           "markdownDescription": "Enables the save_credentials command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_profile_sites command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-profile-sites",
+          "markdownDescription": "Enables the save_profile_sites command without any pre-configured scope."
         },
         {
           "description": "Enables the save_settings command without any pre-configured scope.",
@@ -411,6 +435,12 @@
           "markdownDescription": "Denies the disconnect_session command without any pre-configured scope."
         },
         {
+          "description": "Denies the evaluate_sites command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-evaluate-sites",
+          "markdownDescription": "Denies the evaluate_sites command without any pre-configured scope."
+        },
+        {
           "description": "Denies the export_logs_text command without any pre-configured scope.",
           "type": "string",
           "const": "deny-export-logs-text",
@@ -427,6 +457,12 @@
           "type": "string",
           "const": "deny-get-logs",
           "markdownDescription": "Denies the get_logs command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_profile_sites command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-profile-sites",
+          "markdownDescription": "Denies the get_profile_sites command without any pre-configured scope."
         },
         {
           "description": "Denies the get_snapshot command without any pre-configured scope.",
@@ -489,6 +525,12 @@
           "markdownDescription": "Denies the preview_ovpn_file command without any pre-configured scope."
         },
         {
+          "description": "Denies the reconnect_profile command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-reconnect-profile",
+          "markdownDescription": "Denies the reconnect_profile command without any pre-configured scope."
+        },
+        {
           "description": "Denies the refresh_snapshot command without any pre-configured scope.",
           "type": "string",
           "const": "deny-refresh-snapshot",
@@ -511,6 +553,12 @@
           "type": "string",
           "const": "deny-save-credentials",
           "markdownDescription": "Denies the save_credentials command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_profile_sites command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-profile-sites",
+          "markdownDescription": "Denies the save_profile_sites command without any pre-configured scope."
         },
         {
           "description": "Denies the save_settings command without any pre-configured scope.",

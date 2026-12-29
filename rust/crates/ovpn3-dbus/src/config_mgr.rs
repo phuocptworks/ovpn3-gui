@@ -106,3 +106,140 @@ impl OpenVpnBus {
         limited(COMMAND_LIMIT, proxy.call("Remove", &())).await
     }
 }
+
+/// Toàn bộ thuộc tính cần giữ hoặc kiểm tra trước khi thay object.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SiteConfigProperties {
+    pub name: String,
+    pub owner: u32,
+    pub import_timestamp: u64,
+    pub persistent: bool,
+    pub single_use: bool,
+    pub readonly: bool,
+    pub locked_down: bool,
+    pub public_access: bool,
+    pub transfer_owner_session: bool,
+    pub dco: bool,
+    pub tags: Vec<String>,
+    pub acl: Vec<u32>,
+    pub overrides: std::collections::HashMap<String, zbus::OwnedVariant>,
+}
+impl SiteConfigProperties {
+    pub fn editable_by(&self, uid: u32) -> bool {
+        self.owner == uid
+            && !self.readonly
+            && !self.locked_down
+            && !self.public_access
+            && self.acl.is_empty()
+    }
+    pub fn copied_from(&self, old: &Self) -> bool {
+        self.editable_by(old.owner)
+            && self.persistent == old.persistent
+            && self.single_use == old.single_use
+            && self.transfer_owner_session == old.transfer_owner_session
+            && self.dco == old.dco
+            && self.overrides == old.overrides
+            && {
+                let mut a = self.tags.clone();
+                let mut b = old.tags.clone();
+                a.sort();
+                b.sort();
+                a == b
+            }
+    }
+}
+impl OpenVpnBus {
+    pub async fn site_config_properties(&self, path: &str) -> Result<SiteConfigProperties> {
+        verify_path(path, CONFIG_PATH)?;
+        let p = self.proxy(CONFIG, path).await?;
+        macro_rules! get {
+            ($name:literal) => {
+                discovery(|| p.get_property($name)).await?
+            };
+        }
+        Ok(SiteConfigProperties {
+            name: get!("name"),
+            owner: get!("owner"),
+            import_timestamp: get!("import_timestamp"),
+            persistent: get!("persistent"),
+            single_use: get!("single_use"),
+            readonly: get!("readonly"),
+            locked_down: get!("locked_down"),
+            public_access: get!("public_access"),
+            transfer_owner_session: get!("transfer_owner_session"),
+            dco: get!("dco"),
+            tags: get!("tags"),
+            acl: get!("acl"),
+            overrides: get!("overrides"),
+        })
+    }
+    /// Chỉ dành cho swap DOMAIN; tên UUID đã được journal đặt trước.
+    pub async fn import_sites_replacement(
+        &self,
+        name: &str,
+        text: &str,
+        single_use: bool,
+        persistent: bool,
+    ) -> Result<String> {
+        if !self.lookup_config_name(name).await?.is_empty() {
+            return Err(DbusError::DuplicateConfigName);
+        }
+        let p = self.proxy(CONFIG, CONFIG_PATH).await?;
+        let path: OwnedObjectPath =
+            sites_mutation(p.call("Import", &(name, text, single_use, persistent)))
+                .await
+                .map_err(root_error)?;
+        verify_path(path.as_str(), CONFIG_PATH)?;
+        Ok(path.to_string())
+    }
+    /// Chỉ chép các override đã đọc từ object cũ, không tạo hay sửa giá trị.
+    pub async fn copy_sites_properties(
+        &self,
+        path: &str,
+        old: &SiteConfigProperties,
+    ) -> Result<()> {
+        verify_path(path, CONFIG_PATH)?;
+        let p = self.proxy(CONFIG, path).await?;
+        let mut names: Vec<_> = old.overrides.keys().collect();
+        names.sort();
+        for name in names {
+            sites_mutation::<()>(p.call("SetOverride", &(name, &old.overrides[name]))).await?;
+        }
+        for tag in &old.tags {
+            sites_mutation::<()>(p.call("AddTag", &(tag,))).await?;
+        }
+        sites_mutation(async { p.set_property("dco", old.dco).await.map_err(Into::into) }).await?;
+        sites_mutation(async {
+            p.set_property("transfer_owner_session", old.transfer_owner_session)
+                .await
+                .map_err(Into::into)
+        })
+        .await?;
+        Ok(())
+    }
+    pub async fn remove_sites_profile(&self, path: &str) -> Result<()> {
+        verify_path(path, CONFIG_PATH)?;
+        let p = self.proxy(CONFIG, path).await?;
+        discovery(|| p.get_property::<u64>("import_timestamp")).await?;
+        sites_mutation(p.call("Remove", &())).await
+    }
+    pub async fn rename_sites_replacement(&self, path: &str, name: &str) -> Result<()> {
+        verify_path(path, CONFIG_PATH)?;
+        let p = self.proxy(CONFIG, path).await?;
+        sites_mutation(async { p.set_property("name", name).await.map_err(Into::into) }).await
+    }
+}
+
+// limited dùng chung trả Unavailable khi hết hạn. Với mutation của swap,
+// lỗi mất kết nối/hết hạn phải giữ nguyên trạng thái chưa rõ, không thử lại.
+async fn sites_mutation<T>(
+    operation: impl std::future::Future<Output = zbus::Result<T>>,
+) -> Result<T> {
+    limited(COMMAND_LIMIT, operation).await.map_err(|e| {
+        if e == DbusError::Unavailable {
+            DbusError::Unknown
+        } else {
+            e
+        }
+    })
+}

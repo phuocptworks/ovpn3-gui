@@ -65,6 +65,7 @@ impl Fixture {
         }
         let profiles = (1..=if name == "many_20" { 20 } else { 5 })
             .map(|i| ProfileDto {
+                site_count: 0,
                 remember: false,
                 can_auto_fill: false,
                 id: format!("/fixture/config/{i}"),
@@ -208,6 +209,8 @@ impl Fixture {
             .unwrap_or_default()
             .as_secs();
         self.snapshot.sessions.push(SessionDto {
+            sites_pending: false,
+            sites_no_dns: false,
             access_unverified: false,
             session_id: id.clone(),
             config_path: Some(path.into()),
@@ -338,6 +341,7 @@ impl Fixture {
         let path = format!("/fixture/import/{}", self.next_id);
         self.next_id += 1;
         self.snapshot.profiles.push(ProfileDto {
+            site_count: 0,
             remember: false,
             can_auto_fill: false,
             id: path.clone(),

@@ -361,6 +361,8 @@
             <button type="button" class="btn star-btn" id="btn-detail-star" aria-label="Đánh dấu yêu thích"></button>
           </div>
 
+          <div class="callout callout-info hidden" id="detail-sites-notice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><div class="callout-body"><span id="detail-sites-notice-text"></span><br><button type="button" class="inline-link-btn" id="btn-sites-reconnect">Kết nối lại ngay</button></div></div>
+          <div class="callout callout-info hidden" id="detail-sites-dns"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><div class="callout-body" id="detail-sites-dns-text"></div></div>
           <dl class="meta-list">
             <div class="meta-row">
               <dt id="detail-server-dt">Máy chủ</dt>
@@ -378,6 +380,7 @@
                 <button type="button" class="inline-link-btn hidden" id="btn-detail-forget">Quên</button>
               </dd>
             </div>
+<div class="meta-row"><dt id="detail-sites-dt">Trang cần VPN này</dt><dd class="cred-inline"><span id="detail-sites-count">Chưa có</span><button type="button" class="inline-link-btn" id="btn-detail-sites">Thêm</button></dd></div>
           </dl>
 
           <div>
@@ -433,6 +436,7 @@
               <dt id="import-auth-dt">Xác thực</dt>
               <dd id="import-auth-dd">—</dd>
             </div>
+<div class="meta-row"><dt id="import-sites-dt">Trang cần VPN này</dt><dd class="cred-inline"><span id="import-sites-count">Chưa có</span><button type="button" class="inline-link-btn" id="btn-import-sites">Thêm</button></dd></div>
           </dl>
 
           <label class="checkbox-row" for="import-favorite">
@@ -445,6 +449,23 @@
             <button type="submit" class="btn btn-primary" id="btn-import-submit">Thêm profile</button>
           </div>
         </form>
+      </section>
+
+      <section class="view-panel hidden" id="view-sites" aria-label="Trang cần VPN này">
+        <div class="sub-head"><button type="button" class="btn back-btn" id="btn-sites-back" aria-label="Quay lại"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7 7-7-7 7-7"/></svg></button><h2 id="sites-heading">Trang cần VPN này</h2></div>
+        <div class="form-stack sites-stack" id="sites-stack">
+          <div class="target-summary"><span class="target-summary-title" id="sites-profile-name"></span><span class="target-summary-sub" id="sites-description"></span></div>
+          <div class="sites-add"><div class="input-wrap"><input type="text" id="sites-input" autocomplete="off" spellcheck="false" aria-label="Dán link hoặc tên miền" placeholder="Dán link hoặc tên miền"></div><button type="button" class="btn btn-secondary" id="btn-sites-add">Thêm</button></div>
+          <div class="sites-count" id="sites-count" role="status" aria-live="polite"></div>
+          <div class="search-box hidden" id="sites-search-wrap"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6" stroke-linecap="round"/></svg><input id="sites-search" type="search" placeholder="Tìm trong danh sách..." aria-label="Tìm trong danh sách"></div>
+          <div class="sites-scroll" id="sites-scroll">
+            <div class="sites-list" id="sites-list" role="list"></div>
+            <div class="sites-empty hidden" id="sites-empty"></div>
+          </div>
+          <div class="callout callout-info hidden" id="sites-merge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><div class="callout-body"><span id="sites-merge-text"></span><br><button type="button" class="inline-link-btn" id="btn-sites-merge"></button></div></div>
+          <div class="callout callout-error hidden" id="sites-error" role="alert"><div class="callout-body" id="sites-error-text"></div></div>
+          <div class="form-actions"><button type="button" class="btn btn-secondary" id="btn-sites-cancel">Hủy</button><button type="button" class="btn btn-primary" id="btn-sites-save">Lưu</button></div>
+        </div>
       </section>
 
       <!-- View: SETTINGS (EXACTLY 4 OPTIONS — K-09) -->

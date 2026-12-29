@@ -99,6 +99,15 @@ export function sessionStatusKey(session) {
   }[session?.phase] || "statusUnknown";
 }
 
+/** Path thắng trước; tên chỉ dùng khi còn đúng một profile khớp. */
+export function resolveSessionProfile(session, profiles = []) {
+  if (!session) return null;
+  const exact = profiles.find((p) => p.path === session.config_path);
+  if (exact) return exact;
+  const matches = profiles.filter((p) => session.config_name && p.name === session.config_name);
+  return matches.length === 1 ? matches[0] : null;
+}
+
 /** Các màn được phép tự chuyển sang form xác thực; màn có dữ liệu đang nhập dở thì không. */
 const AUTH_AUTO_OPEN_SUBVIEWS = [null, "manage", "detail"];
 
@@ -330,6 +339,9 @@ export function createAppController(rootDoc = document) {
     telemetryBySession: new Map(), // sessionId -> SessionTelemetryDto
     subview: null, // null (primary hero|list) | "auth" | "manage" | "detail" | "import" | "settings" | "help"
     prevSubview: null,
+    sites: null,
+    sitesOpening: false,
+    reconnectingSites: false,
     lastPrimaryLayout: null,
     detailProfilePath: null,
     activeAuthSessionId: null,
@@ -560,6 +572,7 @@ export function createAppController(rootDoc = document) {
       "btn-auth-back",
       "btn-manage-back",
       "btn-detail-back",
+      "btn-sites-back",
       "btn-edit-back",
       "btn-import-back",
       "btn-settings-back",
@@ -835,6 +848,7 @@ export function createAppController(rootDoc = document) {
       "view-auth",
       "view-manage",
       "view-detail",
+      "view-sites",
       "view-edit-credentials",
       "view-import",
       "view-settings",
@@ -867,12 +881,7 @@ export function createAppController(rootDoc = document) {
 
   // ── HERO Rendering ─────────────────────────────────────────────────────
   function findProfileForSession(session) {
-    if (!session) return null;
-    return (state.snapshot?.profiles || []).find(
-      (p) =>
-        (session.config_path && p.path === session.config_path) ||
-        (session.config_name && p.name === session.config_name)
-    );
+    return resolveSessionProfile(session, state.snapshot?.profiles || []);
   }
 
   function renderHero() {
@@ -1240,7 +1249,7 @@ export function createAppController(rootDoc = document) {
     setVisible($("list-search-clear"), query.length > 0);
 
     const activePaths = new Set(
-      (snap.sessions || []).map((s) => s.config_path).filter(Boolean)
+      (snap.sessions || []).map((s) => resolveSessionProfile(s, snap.profiles)?.path).filter(Boolean)
     );
     const dupMap = buildDuplicateNameMap(snap.profiles);
 
@@ -1388,7 +1397,8 @@ export function createAppController(rootDoc = document) {
 
     const sessionByPath = new Map();
     for (const s of snap.sessions || []) {
-      if (s.config_path) sessionByPath.set(s.config_path, s);
+      const path = findProfileForSession(s)?.path;
+      if (path) sessionByPath.set(path, s);
     }
 
     patchKeyedList(
@@ -1501,7 +1511,7 @@ export function createAppController(rootDoc = document) {
       return;
     }
 
-    const activeSession = (snap.sessions || []).find((s) => s.config_path === profile.path);
+    const activeSession = (snap.sessions || []).find((s) => findProfileForSession(s)?.path === profile.path);
     const unknownAttempt = !activeSession ? findUnknownAttempt(snap, profile.path) : null;
     const detailWarnText = !activeSession && !unknownAttempt
       ? (profile.saved_suspect ? t(lang, "profileSuspect") : formatProfileLastError(profile, lang))
@@ -1537,6 +1547,17 @@ export function createAppController(rootDoc = document) {
           ? t(lang, "profileSavedConfirm")
           : t(lang, "profileNotSaved");
     setText($("detail-cred-state"), credState);
+    setText($("detail-sites-dt"), t(lang, "sitesTitle"));
+    setText($("detail-sites-count"), profile.site_count ? t(lang, "sitesCount", { count: profile.site_count }) : t(lang, "sitesNone"));
+    setText($("btn-detail-sites"), t(lang, profile.site_count ? "sitesEdit" : "sitesAdd"));
+    applyReadonlyButton($("btn-detail-sites"), Boolean(snap.readonly || credentialsBusy(profile) || state.sitesOpening), lang);
+    setVisible($("detail-sites-notice"), Boolean(activeSession?.sites_pending));
+    setText($("detail-sites-notice-text"), t(lang, "sitesSaved"));
+    setText($("btn-sites-reconnect"), t(lang, "sitesReconnect"));
+    applyReadonlyButton($("btn-sites-reconnect"), Boolean(snap.readonly || state.reconnectingSites || activeSession?.phase !== "connected" || !activeSession?.can_stop || activeSession?.access_unverified), lang);
+    setVisible($("detail-sites-dns"), Boolean(activeSession?.sites_no_dns));
+    setText($("detail-sites-dns-text"), t(lang, "sitesNoDns"));
+
 
     const editBtn = $("btn-detail-edit");
     setVisible(editBtn, Boolean(profile.saved || ["user_password", "login"].includes(profile.auth_kind)));
@@ -1606,6 +1627,11 @@ export function createAppController(rootDoc = document) {
         : t(lang, "importAuthUserPass")
       : t(lang, "importAuthCert");
     setText($("import-auth-dd"), authText);
+    const siteCount = d.sites.length + d.fixedSites.length;
+    setText($("import-sites-dt"), t(lang, "sitesTitle"));
+    setText($("import-sites-count"), siteCount ? t(lang, "sitesCount", { count: siteCount }) : t(lang, "sitesOptional"));
+    setText($("btn-import-sites"), t(lang, siteCount ? "sitesEdit" : "sitesAdd"));
+    applyReadonlyButton($("btn-import-sites"), Boolean(state.snapshot?.readonly || state.sitesOpening), lang);
 
     const nameInput = $("import-name-input");
     if (nameInput && rootDoc.activeElement !== nameInput && nameInput.value !== d.name) {
@@ -1633,6 +1659,170 @@ export function createAppController(rootDoc = document) {
     if (favCheck) favCheck.checked = false;
     state.subview = state.prevSubview === "manage" ? "manage" : null;
     render();
+  }
+
+  // Danh sách nháp độc lập; mọi chuẩn hóa/gộp do Rust quyết định.
+  async function openSites(origin) {
+    if (state.snapshot?.readonly || state.sitesOpening) return;
+    const profile = (state.snapshot?.profiles || []).find((p) => p.path === state.detailProfilePath);
+    if (origin === "detail" && (!profile || credentialsBusy(profile))) return;
+    state.sitesOpening = true;
+    const path = origin === "detail" ? profile.path : null;
+    try {
+      const initial = origin === "detail" ? await ipc.getProfileSites(path) : null;
+      const managed = initial ? initial.rows.filter((r) => !r.existing).map((r) => r.ascii) : [...state.importDraft.sites];
+      const fixed = initial ? initial.rows.filter((r) => r.existing).map((r) => r.ascii) : [...state.importDraft.fixedSites];
+      const list = await ipc.evaluateSites({ managed, fixed, exclude: path });
+      if (state.subview !== origin) return;
+      state.sites = { origin, path, name: origin === "detail" ? profile.name : state.importDraft.name, list, query: "", busy: false, error: null };
+      state.subview = "sites";
+      if ($("sites-input")) $("sites-input").value = "";
+      if ($("sites-search")) $("sites-search").value = "";
+      render();
+      if ($("sites-scroll")) $("sites-scroll").scrollTop = 0;
+      $("sites-input")?.focus();
+    } catch (err) { showError(err); }
+    finally { state.sitesOpening = false; render(); }
+  }
+  function siteParts(d) {
+    return {
+      managed: d.list.rows.filter((r) => !r.existing).map((r) => r.ascii),
+      fixed: d.list.rows.filter((r) => r.existing).map((r) => r.ascii),
+      exclude: d.path,
+    };
+  }
+  async function changeSites({ paste = "", remove = null, merge = null } = {}) {
+    const d = state.sites;
+    if (!d || d.busy) return;
+    const parts = siteParts(d);
+    let firstAdded = null;
+    if (remove !== null) parts.managed = d.list.rows.filter((r, i) => !r.existing && i !== remove).map((r) => r.ascii);
+    d.busy = true;
+    d.error = null;
+    renderSites();
+    try {
+      const list = await ipc.evaluateSites({ ...parts, paste, merge });
+      if (state.sites !== d) return;
+      // So sánh identity từ Rust; JS không chuẩn hóa hoặc chọn dữ liệu để ghi.
+      if (paste && list.added) {
+        const previous = new Set(parts.managed);
+        firstAdded = list.rows.find((r) => !r.existing && !previous.has(r.ascii))?.ascii;
+      }
+      d.list = list;
+      if (paste && $("sites-input")) $("sites-input").value = "";
+    } catch (err) { d.error = err; }
+    finally {
+      d.busy = false;
+      if (state.sites === d) {
+        renderSites();
+        if (firstAdded) {
+          const index = d.list.rows.findIndex((r) => !r.existing && r.ascii === firstAdded);
+          const row = Array.from($("sites-list")?.children || []).find((el) => Number(el.dataset.index) === index);
+          const scroll = $("sites-scroll");
+          // Chỉ cuộn vùng danh sách, không kéo theo màn cha hay ô nhập.
+          if (row && scroll) {
+            const bounds = scroll.getBoundingClientRect();
+            const item = row.getBoundingClientRect();
+            if (item.top < bounds.top) scroll.scrollTop += item.top - bounds.top;
+            else if (item.bottom > bounds.bottom) scroll.scrollTop += item.bottom - bounds.bottom;
+          }
+        }
+      }
+    }
+  }
+  function createSiteRow() {
+    const el = rootDoc.createElement("div"); el.className = "site-row"; el.setAttribute("role", "listitem");
+    el.innerHTML = '<div class="site-main"><div class="site-name"></div><div class="site-note"></div></div><button type="button" class="btn btn-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>';
+    el.querySelector("button")?.addEventListener("click", () => changeSites({ remove: Number(el.dataset.index) }));
+    return el;
+  }
+  function renderSites() {
+    const d = state.sites; if (!d) return;
+    const scroll = $("sites-scroll");
+    const scrollTop = scroll?.scrollTop || 0;
+    const lang = getLang();
+    for (const [id, key] of [["sites-heading", "sitesTitle"], ["sites-description", "sitesDescription"], ["btn-sites-add", "sitesAdd"], ["btn-sites-cancel", "cancel"], ["btn-sites-save", d.origin === "import" ? "sitesDone" : "saveCredentialsLabel"]]) setText($(id), t(lang, key));
+    $("view-sites")?.setAttribute("aria-label", t(lang, "sitesTitle"));
+    $("btn-sites-back")?.setAttribute("aria-label", t(lang, "aria.back"));
+    setText($("sites-profile-name"), d.name);
+    if ($("sites-input")) { $("sites-input").placeholder = t(lang, "sitesInput"); $("sites-input").setAttribute("aria-label", t(lang, "sitesInput")); }
+    if ($("sites-search")) { $("sites-search").placeholder = t(lang, "sitesSearch"); $("sites-search").setAttribute("aria-label", t(lang, "sitesSearchAria")); }
+    const rows = d.list.rows || [];
+    const invalid = rows.filter((r) => r.error).length;
+    const count = rows.length - invalid;
+    let countText = t(lang, "sitesCount", { count });
+    if (invalid) countText += " · " + t(lang, "sitesInvalidCount", { count: invalid });
+    const changes = [];
+    if (d.list.added) changes.push(t(lang, "sitesAdded", { count: d.list.added }));
+    if (d.list.duplicates) changes.push(t(lang, "sitesDuplicates", { count: d.list.duplicates }));
+    if (changes.length) countText += " · " + changes.join(", ");
+    setText($("sites-count"), countText);
+    setVisible($("sites-count"), rows.length > 0);
+    setVisible($("sites-search-wrap"), rows.length >= 8);
+    const filtered = rows.map((r, index) => ({ ...r, index })).filter((r) => rows.length < 8 || matchesSearchQuery(r.display, d.query));
+    patchKeyedList($("sites-list"), filtered, (r) => `${r.existing}:${r.ascii}:${r.index}`, createSiteRow, (el, r) => {
+      el.dataset.index = String(r.index);
+      const note = r.error ? t(lang, `sitesError.${r.error}`) : r.existing ? t(lang, "sitesExisting") : r.overlaps?.map((profile) => t(lang, "sitesOverlap", { profile })).join(" ") || "";
+      setText(el.querySelector(".site-name"), r.display);
+      el.querySelector(".site-name")?.setAttribute("title", r.display);
+      setText(el.querySelector(".site-note"), note);
+      const noteEl = el.querySelector(".site-note");
+      if (noteEl) noteEl.className = `site-note${r.error ? " err" : r.existing ? " existing" : ""}`;
+      el.classList.toggle("has-note", Boolean(note));
+      const remove = el.querySelector("button"); setVisible(remove, !r.existing);
+      if (remove) { remove.disabled = d.busy; remove.setAttribute("aria-label", t(lang, "sitesRemove", { site: r.display })); }
+    });
+    setVisible($("sites-list"), filtered.length > 0);
+    setVisible($("sites-empty"), filtered.length === 0);
+    setText($("sites-empty"), t(lang, rows.length ? "sitesNoMatch" : "sitesEmpty"));
+    // Gợi ý vẫn là sibling của role=list, chỉ chuyển cha khi qua ngưỡng tìm kiếm.
+    const mergeEl = $("sites-merge");
+    const mergeParent = rows.length >= 8 ? scroll : $("sites-stack");
+    let restoreMergeFocus = null;
+    if (mergeEl && mergeParent && mergeEl.parentNode !== mergeParent) {
+      const focused = rootDoc.activeElement;
+      if (focused === $("btn-sites-merge")) restoreMergeFocus = focused;
+      mergeParent.insertBefore(mergeEl, rows.length >= 8 ? $("sites-list") : $("sites-error"));
+    }
+    const hint = !invalid ? d.list.merges?.[0] : null;
+    setVisible($("sites-merge"), Boolean(hint));
+    if (hint) {
+      setText($("sites-merge-text"), t(lang, "sitesMergeHint", { count: hint.count, parent: hint.display }));
+      setText($("btn-sites-merge"), t(lang, "sitesMerge", { parent: hint.display }));
+    }
+    setVisible($("sites-error"), Boolean(d.error));
+    if (d.error) setText($("sites-error-text"), formatApiError(d.error, lang));
+    for (const id of ["btn-sites-add", "btn-sites-merge", "btn-sites-cancel", "btn-sites-back"]) if ($(id)) $(id).disabled = d.busy;
+    if ($("sites-input")) $("sites-input").disabled = d.busy;
+    if ($("btn-sites-save")) $("btn-sites-save").disabled = Boolean(d.busy || invalid || state.snapshot?.readonly || $("sites-input")?.value.trim());
+    if (restoreMergeFocus) restoreMergeFocus.focus({ preventScroll: true });
+    if (scroll) scroll.scrollTop = scrollTop;
+  }
+  async function saveSites() {
+    const d = state.sites;
+    if (!d || d.busy || d.list.rows.some((r) => r.error) || state.snapshot?.readonly || $("sites-input")?.value.trim()) return;
+    const sites = siteParts(d).managed;
+    if (d.origin === "import") {
+      state.importDraft.sites = sites;
+      navigateBack();
+      return;
+    }
+    d.busy = true; d.error = null; renderSites();
+    try {
+      const newPath = await ipc.saveProfileSites(d.path, sites);
+      state.detailProfilePath = newPath;
+      await handleRefreshSnapshot();
+      d.busy = false;
+      if (state.sites === d) navigateBack();
+    } catch (err) { d.error = err; }
+    finally { d.busy = false; if (state.sites === d) renderSites(); }
+  }
+  async function reconnectSites() {
+    if (state.reconnectingSites || state.snapshot?.readonly) return;
+    state.reconnectingSites = true; render();
+    try { await ipc.reconnectProfile(state.detailProfilePath); }
+    catch (err) { showError(err); }
+    finally { state.reconnectingSites = false; render(); }
   }
 
   // ── Settings View (EXACTLY 4 OPTIONS — K-09) ───────────────────────────
@@ -2056,6 +2246,11 @@ export function createAppController(rootDoc = document) {
     renderGlobalReadonlyControls();
     syncAuthPromptsFromSnapshot();
 
+    if (state.subview === "sites") {
+      setActiveViewPanel("view-sites", false);
+      renderSites();
+      return;
+    }
     if (state.subview === "auth") {
       setActiveViewPanel("view-auth", false);
       renderAuthView();
@@ -2136,12 +2331,12 @@ export function createAppController(rootDoc = document) {
 
   function sameServerProfile(session, snap) {
     const profiles = snap?.profiles || [];
-    const profile = profiles.find((p) => p.path === session.config_path);
+    const profile = resolveSessionProfile(session, profiles);
     if (!profile?.server) return null;
     for (const other of snap.sessions || []) {
       if (!["connected", "reconnecting"].includes(other.phase) || !other.config_path || other.config_path === profile.path) continue;
-      const candidate = profiles.find((p) => p.path === other.config_path);
-      if (candidate?.server && candidate.server.toLowerCase() === profile.server.toLowerCase()) return candidate;
+      const candidate = resolveSessionProfile(other, profiles);
+      if (candidate?.path !== profile.path && candidate?.server && candidate.server.toLowerCase() === profile.server.toLowerCase()) return candidate;
     }
     return null;
   }
@@ -2196,7 +2391,7 @@ export function createAppController(rootDoc = document) {
       if (!activeIds.has(id)) state.pendingDisconnects.delete(id);
     }
     const activeConfigPaths = new Set(
-      (snapshot.sessions || []).map((s) => s.config_path).filter(Boolean)
+      (snapshot.sessions || []).map((s) => resolveSessionProfile(s, snapshot.profiles || [])?.path).filter(Boolean)
     );
     for (const path of Array.from(state.pendingConnects)) {
       if (activeConfigPaths.has(path)) state.pendingConnects.delete(path);
@@ -2295,7 +2490,7 @@ export function createAppController(rootDoc = document) {
     const stillImporting = () => state.subview === "import" && state.importDraft.active
       && state.importDraft.path === draftPath;
     try {
-      await ipc.importProfile({ name, path: draftPath });
+      await ipc.importProfile({ name, path: draftPath, sites: state.importDraft.sites });
       if (favorite) {
         try {
           await ipc.toggleFavorite(name);
@@ -2594,7 +2789,7 @@ export function createAppController(rootDoc = document) {
     return (
       (snap?.attempts || []).some((a) => a.config_path === profile.path) ||
       (snap?.sessions || []).some((s) =>
-        s.config_path === profile.path &&
+        findProfileForSession(s)?.path === profile.path &&
         ["connecting", "waiting", "reconnecting"].includes(s.phase)
       ) ||
       snap?.pending_keyring_save === profile.name
@@ -2639,6 +2834,14 @@ export function createAppController(rootDoc = document) {
     $(editOriginalUsername ? "edit-password" : "edit-username").focus();
   }
   function navigateBack() {
+    if (state.subview === "sites") {
+      if (state.sites?.busy) return;
+      state.subview = state.sites?.origin || null;
+      state.sites = null;
+      if ($("sites-input")) $("sites-input").value = "";
+      render();
+      return;
+    }
     if (state.subview === "editCredentials") {
       clearSecretInputs();
       state.subview = "detail";
@@ -2678,6 +2881,23 @@ export function createAppController(rootDoc = document) {
 
   // ── Wire DOM Event Listeners ───────────────────────────────────────────
   function wireListeners() {
+    $("btn-detail-sites")?.addEventListener("click", () => openSites("detail"));
+    $("btn-import-sites")?.addEventListener("click", () => openSites("import"));
+    $("btn-sites-back")?.addEventListener("click", navigateBack);
+    $("btn-sites-cancel")?.addEventListener("click", navigateBack);
+    $("btn-sites-add")?.addEventListener("click", () => changeSites({ paste: $("sites-input")?.value || "" }));
+    $("sites-input")?.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing && !state.isComposing) { e.preventDefault(); changeSites({ paste: e.currentTarget.value }); } });
+    $("sites-input")?.addEventListener("input", renderSites);
+    $("sites-input")?.addEventListener("paste", (e) => { const paste = e.clipboardData?.getData("text"); if (paste) { e.preventDefault(); changeSites({ paste }); } });
+    $("sites-search")?.addEventListener("input", (e) => {
+      if (!state.sites) return;
+      state.sites.query = e.currentTarget.value;
+      renderSites();
+      if ($("sites-scroll")) $("sites-scroll").scrollTop = 0;
+    });
+    $("btn-sites-merge")?.addEventListener("click", () => changeSites({ merge: state.sites?.list.merges?.[0]?.parent }));
+    $("btn-sites-save")?.addEventListener("click", saveSites);
+    $("btn-sites-reconnect")?.addEventListener("click", reconnectSites);
     // Top bar AppPanel menu
     $("btn-app-menu")?.addEventListener("click", (e) => {
       dialogs.appPanel.open(e.currentTarget);
@@ -2870,7 +3090,7 @@ export function createAppController(rootDoc = document) {
     $("btn-detail-action")?.addEventListener("click", () => {
       const p = (state.snapshot?.profiles || []).find((x) => x.path === state.detailProfilePath);
       if (!p) return;
-      const active = (state.snapshot?.sessions || []).find((s) => s.config_path === p.path);
+      const active = (state.snapshot?.sessions || []).find((s) => findProfileForSession(s)?.path === p.path);
       if (active && findPendingPrompt(state.snapshot, active)) openAuthForSession(active.session_id);
       else if (active) handleDisconnect(active.session_id);
       else if (findUnknownAttempt(state.snapshot, p.path)) handleCancelAttempt(p.path);
@@ -3111,6 +3331,8 @@ export function createAppController(rootDoc = document) {
     });
 
     // Import form (K-14)
+    $("import-name-input")?.addEventListener("input", (e) => { state.importDraft.name = e.currentTarget.value; });
+    $("import-favorite")?.addEventListener("change", (e) => { state.importDraft.favorite = e.currentTarget.checked; });
     $("import-form")?.addEventListener("submit", handleImportSubmit);
     $("btn-import-cancel")?.addEventListener("click", cancelImportDraft);
 
@@ -3263,6 +3485,10 @@ export function createAppController(rootDoc = document) {
     applyTelemetryTick,
     clearSecretInputs,
     cancelImportDraft,
+    openSites,
+    changeSites,
+    saveSites,
+    reconnectSites,
     handlePreviewOvpnPath,
     handleLoginSubmit,
     handleUseSavedCredential,

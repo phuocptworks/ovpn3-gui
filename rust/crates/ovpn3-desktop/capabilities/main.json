@@ -31,6 +31,10 @@
     "allow-window-set-visible-state",
     "allow-resize-main-height",
     "allow-open-log-window",
-    "allow-pick-ovpn-file"
+    "allow-pick-ovpn-file",
+    "allow-get-profile-sites",
+    "allow-evaluate-sites",
+    "allow-save-profile-sites",
+    "allow-reconnect-profile"
   ]
 }

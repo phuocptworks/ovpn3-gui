@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-profile-sites"
+description = "Enables the save_profile_sites command without any pre-configured scope."
+commands.allow = ["save_profile_sites"]
+
+[[permission]]
+identifier = "deny-save-profile-sites"
+description = "Denies the save_profile_sites command without any pre-configured scope."
+commands.deny = ["save_profile_sites"]

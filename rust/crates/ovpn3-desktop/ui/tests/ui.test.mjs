@@ -48,6 +48,7 @@ import {
   findUnknownAttempt,
   resolvePrimaryLayout,
   resolveKeyringProfileName,
+  resolveSessionProfile,
   buildValidatedWebUrl,
   buildOtpSubmitFields,
   buildLoginSubmitFields,
@@ -63,8 +64,59 @@ const FORBIDDEN_SIM = ["SIMU", "LATOR"].join("");
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.resolve(__dirname, "..");
 
+// Rà lời gọi t(), hai nhánh điều kiện, bảng id → key và thuộc tính HTML.
+function literalTranslationKeys(source) {
+  const keys = new Set();
+  const collect = (expression) => {
+    // Chuỗi trong điều kiện (vd. input.type === "text") không phải khóa dịch.
+    const conditional = expression.search(/\?(?![?.])/);
+    if (conditional >= 0) expression = expression.slice(conditional + 1);
+    for (const match of expression.matchAll(/(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)) {
+      if (!match[2].includes("${")) keys.add(match[2]);
+    }
+  };
+  for (const match of source.matchAll(/\bt\(\s*(?:getLang\(\)|[\w.]+)\s*,\s*((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`|\([^()]*\)|[^,()"'`])+)/g)) {
+    collect(match[1]);
+  }
+  for (const match of source.matchAll(/for\s*\(const\s*\[id,\s*key\]\s*of\s*([\s\S]*?)\)\)?\s*(?:\{|setText)/g)) {
+    const table = match[1];
+    if (table.startsWith("Object.entries({")) {
+      for (const entry of table.matchAll(/["'][^"']+["']\s*:\s*([^\n]+)/g)) collect(entry[1]);
+    } else {
+      for (const entry of table.matchAll(/\[\s*["'][^"']+["']\s*,\s*([^\]]+)\]/g)) collect(entry[1]);
+    }
+  }
+  for (const match of source.matchAll(/\bdata-i18n(?:-[\w-]+)?\s*=\s*(["'])(.*?)\1/g)) keys.add(match[2]);
+  return keys;
+}
+
+test("T-006: mọi khóa i18n literal trong app.js, logs.js và index.html có cả VI/EN", () => {
+  for (const file of ["js/app.js", "js/logs.js", "index.html"]) {
+    const source = fs.readFileSync(path.join(UI_DIR, file), "utf8");
+    for (const key of literalTranslationKeys(source)) {
+      for (const lang of ["vi", "en"]) {
+        assert.ok(Object.hasOwn(MESSAGES[lang], key), `${file}: thiếu ${lang}.${key}`);
+      }
+    }
+  }
+});
+
+test("T-006: bộ rà khóa dịch nhận lời gọi, nhánh điều kiện và bảng ánh xạ", () => {
+  const source = `
+    t(lang, "direct"); t(getLang(), 'getter'); t(state.language, flag ? "yes" : "no");
+    t(getLang(), input.type === "text" ? "hide" : "show");
+    for (const [id, key] of [["heading", "title"], ["save-btn", origin === "import" ? "done" : "save"]]) setText($(id), t(lang, key));
+    for (const [id, key] of Object.entries({
+      "cancel-btn": "cancel",
+    })) { setText($(id), t(getLang(), key)); }
+    <span data-i18n="htmlText" data-i18n-aria-label='htmlAria'></span>
+  `;
+  assert.deepEqual([...literalTranslationKeys(source)].sort(),
+    ["direct", "getter", "yes", "no", "hide", "show", "title", "done", "save", "cancel", "htmlText", "htmlAria"].sort());
+});
+
 // ── T-M3-I18N-PARITY ────────────────────────────────────────────────────
-test("T-M3-I18N-PARITY: 100% VI/EN key parity across UI, 6 log codes, 2 notices, 13 ErrorCodes, aria-labels", () => {
+test("T-M3-I18N-PARITY: 100% VI/EN key parity across UI, 6 log codes, 2 notices, 16 ErrorCodes, aria-labels", () => {
   const viKeys = Object.keys(MESSAGES.vi).sort();
   const enKeys = Object.keys(MESSAGES.en).sort();
   assert.deepEqual(viKeys, enKeys, "VI and EN catalogs must have identical key sets");
@@ -96,8 +148,8 @@ test("T-M3-I18N-PARITY: 100% VI/EN key parity across UI, 6 log codes, 2 notices,
     assert.ok(formatNotice(notice, "en").length > 0);
   }
 
-  // All 13 ErrorCodes (dto.rs)
-  assert.equal(ERROR_CODES.length, 13);
+  // All 16 ErrorCodes (dto.rs)
+  assert.equal(ERROR_CODES.length, 16);
   for (const code of ERROR_CODES) {
     assert.ok(MESSAGES.vi[`error.${code}`], `Missing VI error.${code}`);
     assert.ok(MESSAGES.en[`error.${code}`], `Missing EN error.${code}`);
@@ -685,6 +737,7 @@ function createControllerHarness(extraIds = []) {
     node.checked = false;
     node.disabled = false;
     node.title = "";
+    node.getBoundingClientRect = () => ({ top: 0, bottom: 0 });
     node.type = node.tagName === "INPUT" ? "text" : "";
     let _className = "";
     Object.defineProperty(node, "className", {
@@ -2270,4 +2323,316 @@ test("Nhãn phiên: chỉ phase connected mới ghi đã kết nối", () => {
     assert.notEqual(key, "statusConnected", String(phase));
     assert.ok(MESSAGES.vi[key] && MESSAGES.en[key], key);
   }
+});
+
+// Sites: Rust trả hàng chuẩn; mock chỉ cấp response, không có parser hay validator JS.
+const SITE_IDS = ["view-sites", "sites-heading", "sites-description", "sites-profile-name", "sites-input", "sites-search", "sites-search-wrap", "sites-list", "sites-scroll", "sites-stack", "sites-empty", "sites-count", "sites-merge", "sites-merge-text", "sites-error", "sites-error-text", "btn-sites-add", "btn-sites-merge", "btn-sites-cancel", "btn-sites-save", "btn-sites-back", "btn-sites-reconnect", "detail-sites-dt", "detail-sites-count", "detail-sites-notice", "detail-sites-notice-text", "detail-sites-dns", "detail-sites-dns-text", "btn-detail-sites", "import-sites-dt", "import-sites-count", "btn-import-sites", "import-name-input", "import-favorite", "btn-import-cancel", "import-form"];
+const siteRow = (ascii, extra = {}) => ({ ascii, display: ascii, existing: false, error: null, overlaps: [], ...extra });
+const siteList = (rows = [], extra = {}) => ({ rows, added: 0, duplicates: 0, merges: [], ...extra });
+const settleSites = () => new Promise(resolve => setImmediate(resolve));
+function sitesHarness(initial = siteList(), language = "vi") {
+  const h = createControllerHarness(SITE_IDS);
+  // Cấu trúc cuộn như index.html; list chỉ chứa các listitem.
+  const stack = h.byId.get("sites-stack");
+  const scroll = h.byId.get("sites-scroll");
+  stack.appendChild(scroll);
+  scroll.appendChild(h.byId.get("sites-list"));
+  scroll.appendChild(h.byId.get("sites-empty"));
+  for (const id of ["sites-merge", "sites-error"]) stack.appendChild(h.byId.get(id));
+  h.byId.get("sites-merge").appendChild(h.byId.get("btn-sites-merge"));
+  scroll.scrollTop = 0;
+  const snap = baseSnapshot(); snap.settings.language = language;
+  h.ctrl.applySnapshot(snap);
+  h.ctrl.state.detailProfilePath = "/c/1"; h.ctrl.state.subview = "detail"; h.ctrl.render();
+  const calls = [];
+  const responses = [];
+  setIpcAdapter({ async invoke(cmd, args) {
+    calls.push({cmd, args});
+    if (cmd === "get_profile_sites") return initial;
+    if (cmd === "evaluate_sites") return responses.length ? responses.shift() : initial;
+    if (["get_snapshot", "refresh_snapshot"].includes(cmd)) return snap;
+    return null;
+  }, async listen() { return () => {}; } });
+  return { ...h, snap, calls, responses };
+}
+
+test("T-006: danh sách chừa 12px bên phải cho overlay scrollbar, giữ nguyên đường kẻ", () => {
+  const css = fs.readFileSync(path.join(UI_DIR, "styles/main.css"), "utf8");
+  const row = css.match(/(?:^|\n)\.site-row\s*\{([^}]+)\}/);
+  assert.ok(row, "Phải có quy tắc .site-row");
+  assert.match(row[1], /(?:^|;)\s*padding-right\s*:\s*12px\s*(?:;|$)/,
+    "Khoảng đệm đưa nút xóa ra khỏi thanh cuộn phủ mà không rút ngắn divider");
+});
+
+for (const [lang, label, cases] of [
+  ["vi", "Lưu", ["1 trang", "1 trang · vừa thêm 1", "1 trang · bỏ 1 dòng trùng", "1 trang · vừa thêm 2, bỏ 3 dòng trùng"]],
+  ["en", "Save", ["1 site", "1 site · added 1", "1 site · skipped 1 duplicate", "1 site · added 2, skipped 3 duplicates"]],
+]) {
+  test(`T-006: nút Lưu dùng bản dịch (${lang})`, async () => {
+    const h = sitesHarness(siteList([siteRow("a.example.com")]), lang);
+    await h.ctrl.openSites("detail");
+    assert.equal(h.byId.get("btn-sites-save").textContent, label);
+  });
+  test(`T-006: thống kê bỏ số 0 (${lang})`, async () => {
+    const h = sitesHarness(siteList([siteRow("a.example.com")]), lang);
+    await h.ctrl.openSites("detail");
+    for (const [i, [added, duplicates]] of [[0, 0], [1, 0], [0, 1], [2, 3]].entries()) {
+      h.responses.push(siteList([siteRow("a.example.com")], { added, duplicates }));
+      await h.ctrl.changeSites({ paste: "a.example.com" });
+      assert.equal(h.byId.get("sites-count").textContent, cases[i]);
+    }
+  });
+}
+
+test("T-004: Import Xong chỉ ghi draft, Hủy/Back giữ origin và hủy Import bỏ mọi sites", async () => {
+  const h = sitesHarness(siteList([siteRow("fixed.example.com", {existing: true})]));
+  const {ctrl, byId, calls, responses} = h;
+  ctrl.state.prevSubview = "manage";
+  ctrl.state.importDraft.loadPreview("/tmp/test.ovpn", {suggested_name:"Original", sites:["fixed.example.com"]});
+  ctrl.state.subview = "import"; ctrl.render();
+  const input = byId.get("import-name-input"); input.value = "Đã sửa <profile>";
+  input.dispatchEvent({type:"input",currentTarget:input});
+  byId.get("import-favorite").checked = true;
+  byId.get("import-favorite").dispatchEvent({type:"change",currentTarget:byId.get("import-favorite")});
+  await ctrl.openSites("import");
+  assert.equal(byId.get("btn-sites-save").textContent, "Xong");
+  assert.equal(byId.get("sites-profile-name").textContent, "Đã sửa <profile>");
+  responses.push(siteList([siteRow("fixed.example.com", {existing:true}), siteRow("xn--bcher-kva.de",{display:"bücher.de"})]));
+  await ctrl.changeSites({paste:"https://bücher.de/a"}); await ctrl.saveSites();
+  assert.equal(ctrl.state.subview,"import"); assert.equal(ctrl.state.prevSubview,"manage");
+  assert.deepEqual(ctrl.state.importDraft.sites,["xn--bcher-kva.de"]);
+  assert.equal(input.value,"Đã sửa <profile>"); assert.equal(byId.get("import-favorite").checked,true);
+  assert.ok(!calls.some(c => ["import_profile","save_profile_sites","connect_profile"].includes(c.cmd)));
+  responses.push(siteList([siteRow("xn--bcher-kva.de")])); await ctrl.openSites("import");
+  responses.push(siteList([siteRow("discard.example.com")])); await ctrl.changeSites({paste:"discard.example.com"});
+  byId.get("btn-sites-back").dispatchEvent({type:"click"});
+  assert.deepEqual(ctrl.state.importDraft.sites,["xn--bcher-kva.de"]);
+  ctrl.navigateBack();
+  assert.equal(ctrl.state.subview,"manage");
+  assert.deepEqual(ctrl.state.importDraft.sites,[]); assert.deepEqual(ctrl.state.importDraft.fixedSites,[]);
+  assert.equal(ctrl.state.importDraft.active,false);
+});
+
+test("T-004: fixed trước, không xóa được; Unicode, tên VPN và lỗi dùng text", async () => {
+  const unsafe = '<img src=x onerror="alert(1)">';
+  const h = sitesHarness(siteList([siteRow("fixed.example.com",{existing:true}),siteRow("xn--bcher-kva.de",{display:"bücher.de",overlaps:[unsafe]})]));
+  await h.ctrl.openSites("detail");
+  const rows = h.byId.get("sites-list").children;
+  assert.equal(rows.length,2);
+  assert.equal(rows[0].querySelector(".site-note").textContent,t("vi","sitesExisting"));
+  assert.equal(rows[0].querySelector("button").classList.contains("hidden"),true);
+  assert.equal(rows[1].querySelector(".site-name").textContent,"bücher.de");
+  assert.ok(rows[1].querySelector(".site-note").textContent.includes(unsafe));
+  assert.equal(rows[1].querySelector(".site-note").innerHTML,"");
+  assert.equal(h.byId.get("btn-sites-save").disabled,false,"Overlap vẫn cho lưu");
+  h.responses.push(siteList([siteRow(unsafe,{error:"invalid"})]));
+  await h.ctrl.changeSites({paste:unsafe});
+  const row = h.byId.get("sites-list").children[0];
+  assert.equal(row.querySelector(".site-name").textContent,unsafe);
+  assert.equal(row.querySelector(".site-note").classList.contains("err"),true);
+  assert.equal(h.byId.get("btn-sites-save").disabled,true);
+  await h.ctrl.saveSites(); assert.ok(!h.calls.some(c => c.cmd === "save_profile_sites"));
+});
+
+test("T-004: tìm kiếm từ 8 hàng, số sau paste và merge chỉ gửi khi bấm", async () => {
+  const seven = Array.from({length:7},(_,i)=>siteRow(`a${i}.example.com`));
+  const hint = {parent:"example.com", display:"example.com", count:7};
+  const h = sitesHarness(siteList(seven,{merges:[hint]})); await h.ctrl.openSites("detail");
+  assert.equal(h.byId.get("sites-search-wrap").classList.contains("hidden"),true);
+  assert.ok(h.calls.filter(c=>c.cmd === "evaluate_sites").every(c=>c.args.merge === null));
+  h.responses.push(siteList([...seven,siteRow("only.example.net")],{added:1,duplicates:2,merges:[hint]}));
+  const field = h.byId.get("sites-input");
+  field.dispatchEvent({type:"paste", clipboardData:{getData:()=>"BULK from clipboard"}, preventDefault(){}});
+  await settleSites();
+  assert.equal(h.calls.at(-1).args.paste,"BULK from clipboard");
+  assert.equal(h.byId.get("sites-search-wrap").classList.contains("hidden"),false);
+  assert.equal(h.byId.get("sites-count").textContent,"8 trang · vừa thêm 1, bỏ 2 dòng trùng");
+  const search = h.byId.get("sites-search"); search.value = "only";
+  search.dispatchEvent({type:"input",currentTarget:search});
+  assert.equal(h.byId.get("sites-list").children.length,1);
+  assert.equal(h.byId.get("sites-list").children[0].querySelector(".site-name").textContent,"only.example.net");
+  h.responses.push(siteList([siteRow("example.com"),siteRow("only.example.net")]));
+  h.byId.get("btn-sites-merge").dispatchEvent({type:"click"}); await settleSites();
+  assert.equal(h.calls.at(-1).args.merge,"example.com");
+  assert.equal(h.byId.get("sites-search-wrap").classList.contains("hidden"),true);
+});
+
+test("T-004: Enter gửi nguyên input sang Rust, IME không thêm và aria có tên", async () => {
+  const h = sitesHarness(); await h.ctrl.openSites("detail");
+  const field = h.byId.get("sites-input"); field.value = "HTTPS://user@BÜCHER.de:443/a";
+  const before = h.calls.length;
+  field.dispatchEvent({type:"keydown", key:"Enter", isComposing:true, currentTarget:field, preventDefault(){}});
+  assert.equal(h.calls.length,before);
+  field.dispatchEvent({type:"keydown", key:"Enter", isComposing:false, currentTarget:field, preventDefault(){}});
+  await settleSites();
+  assert.equal(h.calls.at(-1).args.paste,"HTTPS://user@BÜCHER.de:443/a");
+  assert.equal(field.value,"");
+  assert.equal(field.getAttribute("aria-label"),t("vi","sitesInput"));
+  assert.equal(h.byId.get("btn-sites-back").getAttribute("aria-label"),t("vi","aria.back"));
+});
+
+test("T-004: Lưu một IPC, chặn click lặp, không nối lại và cập nhật path Detail", async () => {
+  const h = sitesHarness(siteList([siteRow("a.example.com")])); await h.ctrl.openSites("detail");
+  let finish;
+  setIpcAdapter({async invoke(cmd,args) {
+    h.calls.push({cmd,args});
+    if (cmd === "save_profile_sites") return new Promise(resolve=>{finish=resolve;});
+    if (["get_snapshot", "refresh_snapshot"].includes(cmd)) return {...h.snap, profiles:[{...h.snap.profiles[0],path:"/c/new",site_count:1}]};
+    return null;
+  }});
+  const saving = h.ctrl.saveSites(); await h.ctrl.saveSites();
+  h.ctrl.navigateBack(); assert.equal(h.ctrl.state.subview,"sites");
+  assert.equal(h.byId.get("btn-sites-save").disabled,true);
+  finish("/c/new"); await saving;
+  assert.equal(h.ctrl.state.detailProfilePath,"/c/new"); assert.equal(h.ctrl.state.subview,"detail");
+  assert.equal(h.calls.filter(c=>c.cmd === "save_profile_sites").length,1);
+  assert.ok(!h.calls.some(c=>["reconnect_profile","disconnect_session","connect_profile"].includes(c.cmd)));
+});
+
+test("T-004: reconnect một IPC, notice từ snapshot còn sau mở lại Detail", async () => {
+  const h = sitesHarness();
+  const snap = {...h.snap, sessions:[{session_id:"/s/old", config_path:"/c/gone", config_name:"vpn-office",phase:"connected",can_stop:true,sites_pending:true,sites_no_dns:true}]};
+  h.ctrl.applySnapshot(snap); h.ctrl.state.subview="detail"; h.ctrl.render();
+  assert.equal(h.byId.get("detail-sites-notice").classList.contains("hidden"),false);
+  assert.equal(h.byId.get("detail-sites-dns-text").textContent,"VPN này không cấp DNS nên danh sách trang không có tác dụng.");
+  let finish; setIpcAdapter({async invoke(cmd,args){h.calls.push({cmd,args}); return new Promise(resolve=>{finish=resolve;});}});
+  const reconnecting = h.ctrl.reconnectSites(); await h.ctrl.reconnectSites(); finish(); await reconnecting;
+  assert.deepEqual(h.calls,[{cmd:"reconnect_profile",args:{configPath:"/c/1"}}]);
+  h.ctrl.state.subview=null; h.ctrl.render(); h.ctrl.state.subview="detail"; h.ctrl.render();
+  assert.equal(h.byId.get("detail-sites-notice").classList.contains("hidden"),false);
+});
+
+test("T-004: auth không tự rời màn sites; readonly và unique-name mapping", async () => {
+  const h = sitesHarness(); await h.ctrl.openSites("detail");
+  const snap = {...h.snap, sessions:[{session_id:"/s/1",config_path:"/c/1",phase:"waiting"}], auth_prompts:[{session_id:"/s/1",round:1,step:"login",profile_path:"/c/1",slots:[]}]};
+  h.ctrl.applySnapshot(snap); assert.equal(h.ctrl.state.subview,"sites");
+  h.ctrl.applySnapshot({...snap,readonly:true});
+  await h.ctrl.saveSites(); assert.ok(!h.calls.some(c=>c.cmd === "save_profile_sites"));
+  const profile = h.snap.profiles[0]; const orphan = {config_path:"/c/gone",config_name:profile.name};
+  assert.equal(resolveSessionProfile(orphan,[profile]),profile);
+  const duplicate = {...profile,path:"/c/other"};
+  assert.equal(resolveSessionProfile(orphan,[profile,duplicate]),null);
+  assert.equal(resolveSessionProfile({...orphan,config_path:profile.path},[profile,duplicate]),profile);
+});
+
+test("T-004: VI/EN sites, số ít tiếng Anh và Done trong import", async () => {
+  for (const [key, expected] of [["sitesCount","1 site"],["sitesInvalidCount","1 row needs fixing"],["sitesDuplicates","skipped 1 duplicate"],["sitesMergeHint","1 site shares example.com. Merging makes every site under this domain use the VPN."]]) {
+    assert.equal(t("en",key,{count:1,parent:"example.com"}),expected);
+  }
+  for (const key of Object.keys(MESSAGES.vi).filter(k=>k.startsWith("sites"))) assert.ok(MESSAGES.en[key]);
+  const h = sitesHarness(siteList(),"en");
+  h.ctrl.state.importDraft.loadPreview("/tmp/a.ovpn",{suggested_name:"A"});
+  h.ctrl.state.subview="import"; await h.ctrl.openSites("import");
+  assert.equal(h.byId.get("btn-sites-save").textContent,"Done");
+  assert.equal(h.byId.get("sites-heading").textContent,t("en","sitesTitle"));
+});
+
+
+const manySites = (count) => Array.from({ length: count }, (_, i) => siteRow(`site${i}.example.com`, { existing: i === 0 }));
+const mergeHint = { parent: "example.com", display: "example.com", count: 6 };
+
+for (const count of [7, 8]) {
+  test(`T-008: gợi ý gộp ở đúng vùng khi có ${count} hàng`, async () => {
+    const h = sitesHarness(siteList(manySites(count), { merges: [mergeHint] }));
+    await h.ctrl.openSites("detail");
+    const hint = h.byId.get("sites-merge");
+    const scroll = h.byId.get("sites-scroll");
+    const stack = h.byId.get("sites-stack");
+    assert.equal(hint.parentNode, count >= 8 ? scroll : stack);
+    const siblings = hint.parentNode.children;
+    assert.ok(count >= 8
+      ? siblings.indexOf(hint) < siblings.indexOf(h.byId.get("sites-list"))
+      : siblings.indexOf(hint) > siblings.indexOf(scroll));
+    assert.ok(!h.byId.get("sites-list").children.includes(hint));
+    assert.ok(h.byId.get("sites-list").children.every(row => row.getAttribute("role") === "listitem"));
+  });
+}
+
+test("T-008: mở lại và đổi tìm kiếm cuộn về đầu, render và xóa giữ vị trí", async () => {
+  const rows = manySites(10);
+  const h = sitesHarness(siteList(rows));
+  const scroll = h.byId.get("sites-scroll");
+  scroll.scrollTop = 140;
+  await h.ctrl.openSites("detail");
+  assert.equal(scroll.scrollTop, 0, "Lần mở đầu không giữ vị trí từ màn trước");
+  scroll.scrollTop = 140;
+  h.ctrl.render();
+  assert.equal(scroll.scrollTop, 140);
+  h.responses.push(siteList(rows.slice(0, -1)));
+  await h.ctrl.changeSites({ remove: 9 });
+  assert.equal(scroll.scrollTop, 140, "Xóa không tự nhảy lên đầu");
+  const search = h.byId.get("sites-search");
+  search.value = "site";
+  search.dispatchEvent({ type: "input", currentTarget: search });
+  assert.equal(scroll.scrollTop, 0);
+  scroll.scrollTop = 90;
+  search.value = "";
+  search.dispatchEvent({ type: "input", currentTarget: search });
+  assert.equal(scroll.scrollTop, 0, "Xóa bộ lọc cũng về đầu");
+  scroll.scrollTop = 180;
+  h.ctrl.navigateBack();
+  await h.ctrl.openSites("detail");
+  assert.equal(scroll.scrollTop, 0, "Mở lại thấy các hàng có sẵn đầu tiên");
+  assert.equal(h.byId.get("sites-list").children[0].querySelector(".site-note").textContent, t("vi", "sitesExisting"));
+});
+
+test("T-008: chuyển 8 → 7 hàng giữ nút gộp, focus và click sau render", async () => {
+  const h = sitesHarness(siteList(manySites(8), { merges: [mergeHint] }));
+  await h.ctrl.openSites("detail");
+  const button = h.byId.get("btn-sites-merge");
+  button.focus = (options) => { h.mockDoc.activeElement = button; button.focusOptions = options; };
+  button.focus();
+  const stack = h.byId.get("sites-stack");
+  const insert = stack.insertBefore.bind(stack);
+  stack.insertBefore = (node, ref) => {
+    if (node === h.byId.get("sites-merge")) h.mockDoc.activeElement = null;
+    insert(node, ref);
+  };
+  h.responses.push(siteList(manySites(7), { merges: [mergeHint] }));
+  await h.ctrl.changeSites({ remove: 7 });
+  h.ctrl.render();
+  assert.equal(h.mockDoc.activeElement, button);
+  assert.deepEqual(button.focusOptions, { preventScroll: true });
+  assert.equal(h.byId.get("sites-merge").parentNode, stack);
+  h.responses.push(siteList([siteRow("example.com")]));
+  button.dispatchEvent({ type: "click" });
+  await settleSites();
+  assert.equal(h.calls.at(-1).cmd, "evaluate_sites");
+  assert.equal(h.calls.at(-1).args.merge, "example.com");
+});
+
+test("T-008: vùng cuộn bọc list và empty, không đổi role list", () => {
+  const html = fs.readFileSync(path.join(UI_DIR, "index.html"), "utf8");
+  assert.match(html, /id="sites-scroll">\s*<div class="sites-list" id="sites-list" role="list"><\/div>\s*<div class="sites-empty hidden" id="sites-empty"><\/div>\s*<\/div>/);
+});
+
+
+test("T-008: dán thêm cuộn tới hàng mới đầu tiên từ Rust, trùng hoặc bị lọc thì giữ nguyên", async () => {
+  const rows = manySites(8);
+  const h = sitesHarness(siteList(rows, { merges: [mergeHint] }));
+  await h.ctrl.openSites("detail");
+  const scroll = h.byId.get("sites-scroll");
+  scroll.getBoundingClientRect = () => ({ top: 200, bottom: 400 });
+  const create = h.mockDoc.createElement;
+  h.mockDoc.createElement = (tag) => {
+    const node = create(tag);
+    node.getBoundingClientRect = () => ({ top: 500, bottom: 542 });
+    return node;
+  };
+  scroll.scrollTop = 75;
+  const added = [...rows, siteRow("new.example.com"), siteRow("next.example.com")];
+  h.responses.push(siteList(added, { added: 2, duplicates: 1, merges: [mergeHint] }));
+  await h.ctrl.changeSites({ paste: "HTTPS://NEW.EXAMPLE.COM/path next.example.com" });
+  assert.equal(scroll.scrollTop, 217, "Chỉ cuộn đủ để thấy hàng đầu vừa thêm");
+  scroll.scrollTop = 75;
+  h.responses.push(siteList(added, { duplicates: 1 }));
+  await h.ctrl.changeSites({ paste: "new.example.com" });
+  assert.equal(scroll.scrollTop, 75);
+  const search = h.byId.get("sites-search");
+  search.value = "site0";
+  search.dispatchEvent({ type: "input", currentTarget: search });
+  scroll.scrollTop = 30;
+  h.responses.push(siteList([...added, siteRow("hidden.example.com")], { added: 1 }));
+  await h.ctrl.changeSites({ paste: "hidden.example.com" });
+  assert.equal(scroll.scrollTop, 30, "Không xóa bộ lọc để tìm hàng bị ẩn");
 });

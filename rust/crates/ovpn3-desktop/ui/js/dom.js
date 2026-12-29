@@ -254,6 +254,8 @@ export class ImportDraftModel {
     }
     this.active = true;
     this.path = path;
+    this.sites = [];
+    this.fixedSites = Array.isArray(previewDto?.sites) ? previewDto.sites : [];
     this.filename = previewDto?.filename || path.split("/").pop() || "";
     this.name = previewDto?.suggested_name || "";
     this.remotes = remotes;
@@ -267,6 +269,8 @@ export class ImportDraftModel {
 
   reset() {
     this.active = false;
+    this.sites = [];
+    this.fixedSites = [];
     this.path = null;
     this.filename = "";
     this.name = "";
