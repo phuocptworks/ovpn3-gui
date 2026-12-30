@@ -2849,6 +2849,17 @@ async fn replay(saved: bool, mode: &str) {
         assert_eq!(mock_state.lock().unwrap().provided, 0);
         return;
     }
+    if mode.starts_with("suspect") {
+        store
+            .update(|c| {
+                let p = c.profiles.get_mut("Corp").unwrap();
+                p.saved_suspect = Some(true);
+                if mode == "suspect_other_config" {
+                    p.bound_config.as_mut().unwrap().import_timestamp += 1;
+                }
+            })
+            .unwrap();
+    }
     Box::pin(service.connect_profile(CFG_PATH)).await.unwrap();
     let prompt = service.get_snapshot().await.unwrap().auth_prompts[0].clone();
     if mode == "rejected" {
@@ -2919,7 +2930,17 @@ async fn replay(saved: bool, mode: &str) {
         service.use_credentials_once("Corp").await.unwrap();
         assert!(!service.get_snapshot().await.unwrap().auth_prompts[0].keyring_locked_read);
     }
-    if mode.starts_with("legacy") {
+    if mode == "suspect_other_config" {
+        assert_eq!(prompt.step, "login");
+        assert!(!prompt.can_use_saved_unbound);
+        assert!(service
+            .use_saved_credential(SESS_PATH, prompt.round, true)
+            .await
+            .is_err());
+        assert_eq!(mock_state.lock().unwrap().provided, 0);
+        return;
+    }
+    if mode.starts_with("legacy") || mode == "suspect" {
         assert_eq!(prompt.step, "login");
         assert!(prompt.can_use_saved_unbound);
         {
@@ -2930,7 +2951,7 @@ async fn replay(saved: bool, mode: &str) {
             assert_eq!(live.keyring.mock.secret_reads, 0);
         }
         service
-            .use_saved_credential(SESS_PATH, prompt.round, mode == "legacy")
+            .use_saved_credential(SESS_PATH, prompt.round, mode != "legacy_once")
             .await
             .unwrap();
     } else if !saved || mode == "locked" || mode == "forget" {
@@ -3024,6 +3045,11 @@ async fn replay(saved: bool, mode: &str) {
         let snap = service.get_snapshot().await.unwrap();
         assert!(snap.pending_keyring_save.is_none());
         assert!(snap.profiles[0].saved);
+    }
+    if mode == "suspect" {
+        let config = store.load().unwrap();
+        assert_eq!(config.profiles["Corp"].saved, Some(true));
+        assert_eq!(config.profiles["Corp"].saved_suspect, Some(false));
     }
     if mode.starts_with("legacy") {
         let config = store.load().unwrap();
@@ -3160,6 +3186,14 @@ async fn failed_save_use_once_clears_modal() {
 #[tokio::test]
 async fn legacy_saved_requires_explicit_reuse_and_binds_on_connected() {
     replay(true, "legacy").await;
+}
+#[tokio::test]
+async fn suspect_saved_password_can_be_reused_on_request() {
+    replay(true, "suspect").await;
+}
+#[tokio::test]
+async fn suspect_saved_password_stays_hidden_for_another_config() {
+    replay(true, "suspect_other_config").await;
 }
 #[tokio::test]
 async fn legacy_use_once_deletes_previous_saved_secret_on_connected() {

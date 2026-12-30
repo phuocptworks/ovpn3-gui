@@ -667,6 +667,10 @@
         <span class="target-summary-title" id="otp-profile-name">—</span>
         <span class="target-summary-sub" id="otp-username"></span>
       </div>
+      <div class="callout callout-error hidden" id="otp-error-callout" role="alert">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <div class="callout-body" id="otp-error-msg"></div>
+      </div>
       <p class="modal-note" id="otp-prompt-desc">Nhập mã 6 số từ ứng dụng xác thực.</p>
 
       <div class="otp-boxes" id="otp-boxes">
@@ -685,7 +689,6 @@
       </div>
 
       <button type="button" class="otp-mode-switch" id="btn-otp-mode-switch">Mã dài hơn 6 ký tự</button>
-      <div class="otp-hint-error" id="otp-error-msg" role="alert"></div>
       <button type="button" class="otp-mode-switch hidden" id="btn-otp-edit-password">Đổi mật khẩu đã lưu</button>
       <p class="modal-note" id="otp-once-note">Mã chỉ dùng một lần.</p>
 

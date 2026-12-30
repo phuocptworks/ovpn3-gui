@@ -2457,7 +2457,7 @@ dependencies = [
 
 [[package]]
 name = "ovpn3-core"
-version = "2.0.11"
+version = "2.0.12"
 dependencies = [
  "idna",
  "serde",
@@ -2470,7 +2470,7 @@ dependencies = [
 
 [[package]]
 name = "ovpn3-dbus"
-version = "2.0.11"
+version = "2.0.12"
 dependencies = [
  "futures-util",
  "ovpn3-core",
@@ -2487,7 +2487,7 @@ dependencies = [
 
 [[package]]
 name = "ovpn3-desktop"
-version = "2.0.11"
+version = "2.0.12"
 dependencies = [
  "dirs",
  "futures-util",

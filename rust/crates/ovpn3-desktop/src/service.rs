@@ -625,8 +625,7 @@ impl AppService {
                         }),
                     };
                     auth.username = Some(meta.username.clone());
-                    auth.can_use_saved_unbound =
-                        saved.saved && meta.bound_config.is_none() && !meta.auto_fill_revoked;
+                    auth.can_use_saved_unbound = can_offer_saved(meta, &auth.profile.key);
                     let eligible: Vec<_> = auth
                         .slots
                         .iter()
@@ -3135,6 +3134,20 @@ fn extract_web_endpoint(
     }
     (None, None)
 }
+/// Cho người dùng chủ động dùng lại mật khẩu đã lưu khi app không tự điền: bản ghi cũ chưa gắn
+/// profile, hoặc mật khẩu bị nghi sai (sai OTP 2 lần cũng bị đánh dấu) nhưng đúng profile này.
+fn can_offer_saved(meta: &crate::config_store::Profile, key: &ProfileKey) -> bool {
+    meta.saved == Some(true)
+        && !meta.auto_fill_revoked
+        && match &meta.bound_config {
+            None => true,
+            Some(b) => {
+                meta.saved_suspect == Some(true)
+                    && b.path == key.path
+                    && b.import_timestamp == key.import_timestamp
+            }
+        }
+}
 fn auth_prompt(auth: &LiveAuth, locked: bool) -> AuthPromptDto {
     use ovpn3_core::enums::SlotPurpose as P;
     let step = if auth.slots.iter().any(|s| s.purpose == P::VpnCredentials) {
@@ -3362,7 +3375,7 @@ impl AppService {
             .profiles
             .remove(&auth.profile.name)
             .ok_or_else(|| ApiError::new(ErrorCode::NotFound))?;
-        if meta.auto_fill_revoked || meta.bound_config.is_some() {
+        if !can_offer_saved(&meta, &auth.profile.key) {
             return Err(ApiError::new(ErrorCode::HandleRevoked));
         }
         let secret = match live.keyring.get_secret(&auth.profile.name).await {

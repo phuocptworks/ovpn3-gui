@@ -884,6 +884,8 @@ function createControllerHarness(extraIds = []) {
     "otp-profile-name",
     "otp-username",
     "otp-error-msg",
+    "otp-error-callout",
+    "btn-otp-cancel",
     "btn-otp-confirm",
     "keyring-profile-name",
     "keyring-username",
@@ -2635,4 +2637,128 @@ test("T-008: dán thêm cuộn tới hàng mới đầu tiên từ Rust, trùng 
   h.responses.push(siteList([...added, siteRow("hidden.example.com")], { added: 1 }));
   await h.ctrl.changeSites({ paste: "hidden.example.com" });
   assert.equal(scroll.scrollTop, 30, "Không xóa bộ lọc để tìm hàng bị ẩn");
+});
+
+// ── Kết quả xác thực hiện ngay trong form đang mở ───────────────────────
+function authWatchHarness() {
+  const calls = [];
+  let latest = null;
+  setIpcAdapter({
+    async invoke(cmd, args) {
+      calls.push({ cmd, args });
+      return cmd === "get_snapshot" ? latest : null;
+    },
+    async listen() {
+      return () => {};
+    },
+  });
+  const { byId, ctrl } = createControllerHarness();
+  const profile = { path: "/c/1", name: "vpn-office", usable: true, saved: true, remember: true, username: "phuoc", last_error_code: null };
+  const session = (id, phase) => ({ session_id: id, config_path: "/c/1", config_name: "vpn-office", phase, is_external: false, can_stop: true });
+  const otp = (id, extra = {}) => ({ session_id: id, round: 1, step: "otp", slots: [{ name: "static_challenge", label: "OTP", purpose: "ChallengeStatic", echo: true, secret: false }], error_code: null, ...extra });
+  const login = (id, extra = {}) => ({ session_id: id, round: 0, step: "login", slots: [{ name: "username", label: "U", purpose: "VpnCredentials", echo: true, secret: false }, { name: "password", label: "P", purpose: "VpnCredentials", echo: false, secret: true }], error_code: null, can_use_saved_unbound: false, keyring_locked_read: false, username: "phuoc", ...extra });
+  const snap = (sessions, prompts, extra = {}) =>
+    baseSnapshot({ freshness: "verified", profiles: [{ ...profile, ...extra }], sessions, auth_prompts: prompts });
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  return { calls, byId, ctrl, session, otp, login, snap, tick, setLatest: (s) => { latest = s; } };
+}
+const hidden = (el) => el.classList.contains("hidden");
+const connects = (calls) => calls.filter((c) => c.cmd === "connect_profile").length;
+
+test("OTP rejected: popup stays open, reconnects once and shows the error inside", async () => {
+  const h = authWatchHarness();
+  h.ctrl.applySnapshot(h.snap([h.session("/s/1", "waiting")], [h.otp("/s/1")]));
+  h.ctrl.state.otpState.handlePaste("111111", 0);
+  await h.ctrl.handleOtpSubmit({ preventDefault() {} });
+  h.ctrl.applySnapshot(h.snap([h.session("/s/1", "connecting")], []));
+  assert.equal(h.byId.get("dialog-otp").open, true);
+  assert.equal(h.byId.get("btn-otp-confirm").disabled, true);
+  assert.equal(h.byId.get("btn-otp-confirm").textContent, t("vi", "authChecking"));
+
+  const rejected = { last_error_code: "auth_rejected_otp" };
+  h.ctrl.applySnapshot(h.snap([h.session("/s/1", "auth_failed")], [], rejected));
+  assert.equal(connects(h.calls), 0, "chờ phiên cũ được dọn");
+  h.setLatest(h.snap([h.session("/s/2", "waiting")], [h.otp("/s/2", { error_code: "auth_rejected_otp" })], rejected));
+  h.ctrl.applySnapshot(h.snap([], [], rejected));
+  h.ctrl.applySnapshot(h.snap([], [], rejected));
+  assert.equal(h.byId.get("dialog-otp").open, true);
+  await h.tick();
+  assert.equal(connects(h.calls), 1);
+  assert.equal(h.byId.get("dialog-otp").open, true);
+  assert.equal(hidden(h.byId.get("otp-error-callout")), false);
+  assert.equal(h.byId.get("otp-error-msg").textContent, t("vi", "authRejectedOtpHint"));
+  assert.equal(h.byId.get("btn-otp-confirm").disabled, false);
+  assert.equal(h.ctrl.state.otpState.binding.sessionId, "/s/2");
+  assert.equal(h.ctrl.state.otpState.getValue(), "");
+});
+
+test("OTP accepted closes the popup; a non-auth failure closes it without reconnecting", async () => {
+  for (const end of ["connected", "gone"]) {
+    const h = authWatchHarness();
+    h.ctrl.applySnapshot(h.snap([h.session("/s/1", "waiting")], [h.otp("/s/1")]));
+    h.ctrl.state.otpState.handlePaste("111111", 0);
+    await h.ctrl.handleOtpSubmit({ preventDefault() {} });
+    h.ctrl.applySnapshot(end === "connected"
+      ? h.snap([h.session("/s/1", "connected")], [])
+      : h.snap([], [], { last_error_code: "connect_failed" }));
+    await h.tick();
+    assert.equal(h.byId.get("dialog-otp").open, false);
+    assert.equal(connects(h.calls), 0);
+  }
+});
+
+test("Cancel while checking stops the session and never reconnects", async () => {
+  const h = authWatchHarness();
+  h.ctrl.applySnapshot(h.snap([h.session("/s/1", "waiting")], [h.otp("/s/1")]));
+  h.ctrl.state.otpState.handlePaste("111111", 0);
+  await h.ctrl.handleOtpSubmit({ preventDefault() {} });
+  h.ctrl.applySnapshot(h.snap([h.session("/s/1", "connecting")], []));
+  h.byId.get("btn-otp-cancel").dispatchEvent({ type: "click" });
+  await h.tick();
+  assert.ok(h.calls.some((c) => c.cmd === "disconnect_session"));
+  h.ctrl.applySnapshot(h.snap([], [], { last_error_code: "auth_rejected_otp" }));
+  await h.tick();
+  assert.equal(connects(h.calls), 0);
+  assert.equal(h.byId.get("dialog-otp").open, false);
+});
+
+test("Second OTP rejection moves to login with the saved-password button", async () => {
+  const h = authWatchHarness();
+  h.ctrl.applySnapshot(h.snap([h.session("/s/1", "waiting")], [h.otp("/s/1")]));
+  h.ctrl.state.otpState.handlePaste("111111", 0);
+  await h.ctrl.handleOtpSubmit({ preventDefault() {} });
+  const bad = { last_error_code: "auth_rejected_otp_twice", saved_suspect: true };
+  h.setLatest(h.snap([h.session("/s/2", "waiting")], [h.login("/s/2", { error_code: "auth_rejected_otp_twice", can_use_saved_unbound: true })], bad));
+  h.ctrl.applySnapshot(h.snap([], [], bad));
+  await h.tick();
+  assert.equal(h.byId.get("dialog-otp").open, false);
+  assert.equal(h.ctrl.state.subview, "auth");
+  assert.equal(hidden(h.byId.get("btn-auth-use-saved")), false);
+  assert.equal(h.byId.get("auth-error-text").textContent, t("vi", "savedPasswordRetryHint"));
+
+  await h.ctrl.handleUseSavedCredential();
+  assert.ok(h.calls.some((c) => c.cmd === "use_saved_credential"));
+  h.ctrl.applySnapshot(h.snap([h.session("/s/2", "waiting")], [h.otp("/s/2")], bad));
+  assert.equal(h.byId.get("dialog-otp").open, true);
+  assert.equal(h.ctrl.state.subview, null);
+});
+
+test("Wrong password: login form stays open and shows the error on the new session", async () => {
+  const h = authWatchHarness();
+  h.ctrl.applySnapshot(h.snap([h.session("/s/1", "waiting")], [h.login("/s/1")], { saved: false }));
+  h.byId.get("auth-username").value = "phuoc";
+  h.byId.get("auth-password").value = "wrong";
+  await h.ctrl.handleLoginSubmit({ preventDefault() {} });
+  h.ctrl.applySnapshot(h.snap([h.session("/s/1", "connecting")], [], { saved: false }));
+  assert.equal(h.ctrl.state.subview, "auth");
+  assert.equal(h.byId.get("btn-auth-submit").disabled, true);
+  const bad = { saved: false, last_error_code: "auth_rejected" };
+  h.setLatest(h.snap([h.session("/s/2", "waiting")], [h.login("/s/2", { error_code: "auth_rejected" })], bad));
+  h.ctrl.applySnapshot(h.snap([], [], bad));
+  assert.equal(h.ctrl.state.subview, "auth");
+  await h.tick();
+  assert.equal(connects(h.calls), 1);
+  assert.equal(h.ctrl.state.activeAuthSessionId, "/s/2");
+  assert.equal(h.byId.get("btn-auth-submit").disabled, false);
+  assert.equal(h.byId.get("auth-error-text").textContent, t("vi", "authRejectedHint"));
 });
