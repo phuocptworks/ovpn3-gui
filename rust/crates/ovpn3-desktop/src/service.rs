@@ -625,7 +625,8 @@ impl AppService {
                         }),
                     };
                     auth.username = Some(meta.username.clone());
-                    auth.can_use_saved_unbound = can_offer_saved(meta, &auth.profile.key);
+                    auth.can_use_saved_unbound =
+                        can_offer_saved(meta, &auth.profile.key, auth.error_code.as_deref());
                     let eligible: Vec<_> = auth
                         .slots
                         .iter()
@@ -3135,14 +3136,19 @@ fn extract_web_endpoint(
     (None, None)
 }
 /// Cho người dùng chủ động dùng lại mật khẩu đã lưu khi app không tự điền: bản ghi cũ chưa gắn
-/// profile, hoặc mật khẩu bị nghi sai (sai OTP 2 lần cũng bị đánh dấu) nhưng đúng profile này.
-fn can_offer_saved(meta: &crate::config_store::Profile, key: &ProfileKey) -> bool {
+/// profile, hoặc nghi sai sau OTP nhưng đúng profile này; loại mật khẩu đã bị từ chối trực tiếp.
+fn can_offer_saved(
+    meta: &crate::config_store::Profile,
+    key: &ProfileKey,
+    last_error: Option<&str>,
+) -> bool {
     meta.saved == Some(true)
         && !meta.auto_fill_revoked
         && match &meta.bound_config {
             None => true,
             Some(b) => {
-                meta.saved_suspect == Some(true)
+                last_error != Some("auth_rejected")
+                    && meta.saved_suspect == Some(true)
                     && b.path == key.path
                     && b.import_timestamp == key.import_timestamp
             }
@@ -3375,7 +3381,7 @@ impl AppService {
             .profiles
             .remove(&auth.profile.name)
             .ok_or_else(|| ApiError::new(ErrorCode::NotFound))?;
-        if !can_offer_saved(&meta, &auth.profile.key) {
+        if !can_offer_saved(&meta, &auth.profile.key, auth.error_code.as_deref()) {
             return Err(ApiError::new(ErrorCode::HandleRevoked));
         }
         let secret = match live.keyring.get_secret(&auth.profile.name).await {
@@ -3892,5 +3898,30 @@ mod regression_tests {
                 .iter()
                 .any(|s| s.timestamp == 3. && s.down.is_none()));
         }
+    }
+    #[test]
+    fn bound_saved_offer_excludes_plain_password_rejection() {
+        let key = auth().profile.key;
+        let mut meta = crate::config_store::Profile {
+            saved: Some(true),
+            saved_suspect: Some(true),
+            bound_config: Some(crate::config_store::BoundConfig {
+                path: key.path.clone(),
+                import_timestamp: key.import_timestamp,
+            }),
+            ..Default::default()
+        };
+        assert!(!can_offer_saved(&meta, &key, Some("auth_rejected")));
+        for error in [
+            None,
+            Some("auth_rejected_otp"),
+            Some("auth_rejected_otp_twice"),
+        ] {
+            assert!(can_offer_saved(&meta, &key, error));
+        }
+        meta.bound_config = None;
+        assert!(can_offer_saved(&meta, &key, Some("auth_rejected")));
+        meta.auto_fill_revoked = true;
+        assert!(!can_offer_saved(&meta, &key, Some("auth_rejected")));
     }
 }

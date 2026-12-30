@@ -347,6 +347,7 @@ export function createAppController(rootDoc = document) {
     detailProfilePath: null,
     activeAuthSessionId: null,
     dismissedPromptKeys: new Set(),
+    dismissedAuthProfiles: new Set(),
     dismissedNotices: new Set(),
     transientError: null,
     listSearchQuery: "",
@@ -366,8 +367,9 @@ export function createAppController(rootDoc = document) {
     activeKeyringTarget: null,
     activeOtpPrompt: null,
     otpChangePasswordBusy: false,
-    // Lượt xác thực vừa gửi, đang chờ máy chủ: { step, sessionId, round, configPath, restarting, canceled }
-    authWatch: null,
+    // Mỗi profile giữ riêng lượt đang kiểm tra, chờ bấm thử lại hoặc chờ phiên mới.
+    authWatches: new Map(),
+    promptRounds: new Map(),
     otpEditWaitMs: 10_000,
     unlisteners: [],
     uptimeTimer: null,
@@ -483,22 +485,14 @@ export function createAppController(rootDoc = document) {
     }),
     otp: createDialogController($("dialog-otp"), {
       getIsComposing: () => state.isComposing,
+      onCancel: () => {
+        dismissOtp();
+        return false;
+      },
       onClose: () => {
-        if (state.authWatch?.step === "otp") stopAuthWatch();
-        if (state.otpState.binding) {
-          const { sessionId, round } = state.otpState.binding;
-          const stillExists = (state.snapshot?.auth_prompts || []).some(
-            (p) => p.session_id === sessionId && p.round === round && p.step === "otp"
-          );
-          if (stillExists) {
-            state.dismissedPromptKeys.add(`otp:${sessionId}:${round}`);
-          }
-        }
-        clearSecretInputs();
-        state.otpState.reset();
-        state.activeOtpPrompt = null;
-        state.otpCancelError = null;
-        setOtpError("");
+        const binding = otpClosedBindings.shift();
+        // Sự kiện close cũ không được xóa binding vừa mở của VPN khác.
+        if (binding && state.otpState.binding === binding && !dialogs.otp.isOpen()) resetOtpForm();
       },
     }),
     keyring: createDialogController($("dialog-keyring"), {
@@ -1823,6 +1817,7 @@ export function createAppController(rootDoc = document) {
   }
   async function reconnectSites() {
     if (state.reconnectingSites || state.snapshot?.readonly) return;
+    state.dismissedAuthProfiles.delete(state.detailProfilePath);
     state.reconnectingSites = true; render();
     try { await ipc.reconnectProfile(state.detailProfilePath); }
     catch (err) { showError(err); }
@@ -1880,87 +1875,195 @@ export function createAppController(rootDoc = document) {
     $("otp-flex-wrap")?.querySelector(".input-wrap")?.classList.toggle("is-error", Boolean(msg));
   }
 
-  function beginAuthWatch(step, prompt) {
-    const session = (state.snapshot?.sessions || []).find((s) => s.session_id === prompt?.session_id);
-    const configPath = findProfileForSession(session)?.path;
-    state.authWatch = configPath
-      ? { step, sessionId: prompt.session_id, round: prompt.round, configPath, restarting: false, canceled: false }
-      : null;
+  const otpClosedBindings = [];
+
+  function watchForSession(sessionId) {
+    if (!sessionId) return null;
+    return [...state.authWatches.values()].find(
+      (w) => w.sessionId === sessionId || w.nextSessionId === sessionId
+    );
   }
 
-  function stopAuthWatch() {
-    if (state.authWatch) state.authWatch.canceled = true;
-    state.authWatch = null;
+  function otpWatch() {
+    return watchForSession(state.otpState.binding?.sessionId);
+  }
+
+  function loginWatch() {
+    return watchForSession(state.activeAuthSessionId);
+  }
+
+  function beginAuthWatch(step, prompt) {
+    const session = (state.snapshot?.sessions || []).find((s) => s.session_id === prompt?.session_id);
+    const profile = findProfileForSession(session);
+    if (!profile || state.authWatches.has(profile.path)) return null;
+    const watch = {
+      step, sessionId: prompt.session_id, round: prompt.round, configPath: profile.path,
+      phase: "checking", canceled: false,
+      attemptId: (state.snapshot?.attempts || []).find((a) => a.config_path === profile.path)?.attempt_id,
+      safeRestart: step === "otp"
+        ? prompt.slots?.some((s) => s.purpose === "ChallengeStatic") === true
+        : profile.can_auto_fill === false,
+    };
+    state.authWatches.set(profile.path, watch);
+    return watch;
+  }
+
+  function stopAuthWatch(watch) {
+    if (!watch) return;
+    watch.canceled = true;
+    if (state.authWatches.get(watch.configPath) === watch) state.authWatches.delete(watch.configPath);
+  }
+
+  function cancelAuthWatch(watch) {
+    if (!watch) return;
+    const restarting = watch.phase === "restarting";
+    state.dismissedAuthProfiles.add(watch.configPath);
+    stopAuthWatch(watch);
+    if (restarting) handleCancelAttempt(watch.configPath);
+    else if ((state.snapshot?.sessions || []).some((s) => s.session_id === watch.sessionId)) {
+      handleDisconnect(watch.sessionId);
+    } else handleCancelAttempt(watch.configPath);
+  }
+
+  function resetOtpForm() {
+    state.otpState.reset();
+    syncOtpDomFromState();
+    state.activeOtpPrompt = null;
+    state.otpCancelError = null;
+    setOtpError("");
+  }
+
+  function closeOtp() {
+    const binding = state.otpState.binding;
+    if (binding) state.dismissedPromptKeys.add(`otp:${binding.sessionId}:${binding.round}`);
+    if (dialogs.otp.isOpen()) {
+      otpClosedBindings.push(binding);
+      dialogs.otp.close();
+    }
+    resetOtpForm();
+  }
+
+  function dismissOtp() {
+    const watch = otpWatch();
+    // Đánh dấu dismiss trước disconnect/render và trước sự kiện close bất đồng bộ.
+    closeOtp();
+    cancelAuthWatch(watch);
+    render();
   }
 
   function syncOtpBusyUi() {
-    const busy = state.authWatch?.step === "otp";
+    const watch = otpWatch();
+    const busy = Boolean(watch);
+    const retry = watch?.phase === "retry";
     for (const box of $("otp-boxes")?.querySelectorAll(".otp-box") || []) box.disabled = busy;
     if ($("otp-flex-input")) $("otp-flex-input").disabled = busy;
     if ($("btn-otp-mode-switch")) $("btn-otp-mode-switch").disabled = busy;
-    setText($("btn-otp-confirm"), t(getLang(), busy ? "authChecking" : "confirm"));
-    applyReadonlyButton($("btn-otp-confirm"), busy || Boolean(state.snapshot?.readonly));
+    setText($("btn-otp-confirm"), t(getLang(), retry ? "retry" : busy ? "authChecking" : "confirm"));
+    applyReadonlyButton($("btn-otp-confirm"), (busy && !retry) || Boolean(state.snapshot?.readonly)
+      || (retry && state.snapshot?.freshness === "unverified"));
     if (busy) {
-      setOtpError("");
+      setOtpError(retry || watch.errorCode ? t(getLang(), "authRejectedOtpHint") : "");
       setVisible($("btn-otp-edit-password"), false);
     }
   }
 
-  /**
-   * Máy chủ từ chối thì phiên cũ bị dọn, nên phải mở phiên mới để nhập lại.
-   * Mỗi lần người dùng gửi chỉ mở lại đúng một lần.
-   */
-  function updateAuthWatch() {
-    const watch = state.authWatch;
-    if (!watch) return;
-    const snap = state.snapshot;
-    const sessions = (snap.sessions || []).filter(
-      (s) => findProfileForSession(s)?.path === watch.configPath
-    );
-    const next = (snap.auth_prompts || []).find(
-      (p) =>
-        sessions.some((s) => s.session_id === p.session_id) &&
-        !(p.session_id === watch.sessionId && p.round === watch.round)
-    );
-    if (next) {
-      state.authWatch = null;
-      if (state.subview === "auth" && ["login", "web", "typed"].includes(next.step)) {
-        state.activeAuthSessionId = next.session_id;
-      }
-      return;
+  function finishAuthWatch(watch, next) {
+    state.authWatches.delete(watch.configPath);
+    state.dismissedPromptKeys.add(`${watch.step}:${watch.sessionId}:${watch.round}`);
+    if (next && watch.step === "login") state.activeAuthSessionId = next.session_id;
+    if (next?.step === "otp" && state.otpState.binding?.sessionId === watch.sessionId) {
+      state.activeOtpPrompt = next;
     }
-    if (watch.restarting) return;
-    const own = sessions.find((s) => s.session_id === watch.sessionId);
-    if (own) {
-      if (own.phase === "connected") state.authWatch = null;
-      return;
-    }
-    if (snap.freshness === "unverified") return;
-    const profile = (snap.profiles || []).find((p) => p.path === watch.configPath);
-    if (snap.readonly || !AUTH_REJECTED_CODES.includes(profile?.last_error_code)) {
-      state.authWatch = null;
-      return;
-    }
-    watch.restarting = true;
-    Promise.resolve().then(() => restartAfterRejection(watch));
   }
 
-  async function restartAfterRejection(watch) {
-    if (watch.canceled) return;
-    await handleConnect(watch.configPath);
-    if (watch.canceled) {
-      await handleCancelAttempt(watch.configPath);
-      return;
+  function updateAuthWatches() {
+    const snap = state.snapshot;
+    if (snap.freshness === "unverified") return;
+    for (const watch of state.authWatches.values()) {
+      const sessions = (snap.sessions || []).filter((s) => findProfileForSession(s)?.path === watch.configPath);
+      const attempts = (snap.attempts || []).filter((a) => a.config_path === watch.configPath);
+      if (watch.phase === "restarting") {
+        const attempt = attempts.find((a) => watch.restartAttemptId !== undefined
+          ? a.attempt_id === watch.restartAttemptId
+          : a.attempt_id !== watch.attemptId && !watch.previousAttemptIds.has(a.attempt_id));
+        if (attempt) {
+          watch.restartAttemptId = attempt.attempt_id;
+          if (attempt.session_id && !watch.previousSessionIds.has(attempt.session_id)) {
+            watch.nextSessionId = attempt.session_id;
+          }
+        }
+      }
+      const targetId = watch.nextSessionId || watch.sessionId;
+      const next = (snap.auth_prompts || []).find((p) =>
+        sessions.some((s) => s.session_id === p.session_id) &&
+        (watch.nextSessionId ? p.session_id === watch.nextSessionId
+          : watch.phase !== "restarting" && p.session_id === watch.sessionId && p.round > watch.round)
+      );
+      if (next) {
+        finishAuthWatch(watch, next);
+        continue;
+      }
+      const own = sessions.find((s) => s.session_id === targetId);
+      if (own?.phase === "connected") {
+        finishAuthWatch(watch);
+        continue;
+      }
+      if (watch.phase === "restarting") {
+        const settled = sessions.some((s) => !s.is_external && !watch.previousSessionIds.has(s.session_id)
+          && ["connected", "auth_failed", "failed", "done", "ended"].includes(s.phase));
+        // Không tạo được phiên mới: lý do đổi khỏi nhóm từ chối, không còn gì để chờ.
+        const lastError = (snap.profiles || []).find((p) => p.path === watch.configPath)?.last_error_code;
+        const createFailed = !own && Boolean(lastError) && !AUTH_REJECTED_CODES.includes(lastError);
+        if (settled || createFailed || (!own && watch.nextSessionId)
+            || (watch.restartAttemptId !== undefined && !attempts.some((a) => a.attempt_id === watch.restartAttemptId))) {
+          finishAuthWatch(watch);
+        }
+        continue;
+      }
+      if (watch.phase === "retry" || own) continue;
+      const profile = (snap.profiles || []).find((p) => p.path === watch.configPath);
+      if (!AUTH_REJECTED_CODES.includes(profile?.last_error_code)) {
+        finishAuthWatch(watch);
+        continue;
+      }
+      watch.errorCode = profile.last_error_code;
+      watch.phase = "retry";
+      if (watch.safeRestart) Promise.resolve().then(() => restartAfterRejection(watch, true));
     }
-    if (state.authWatch !== watch) return;
+  }
+
+  async function restartAfterRejection(watch, automatic = false) {
+    const snap = state.snapshot;
+    // Kiểm lại ngay sát IPC: snapshot/readonly/hủy có thể đổi sau khi xếp microtask.
+    if (watch.canceled || state.authWatches.get(watch.configPath) !== watch
+        || watch.phase !== "retry" || snap.readonly || snap.freshness === "unverified"
+        || state.pendingConnects.has(watch.configPath)
+        || (automatic && watch.step === "login" && !(snap.profiles || []).some(
+          (p) => p.path === watch.configPath && p.can_auto_fill === false))) return;
+    watch.phase = "restarting";
+    watch.previousSessionIds = new Set((snap.sessions || []).map((s) => s.session_id));
+    watch.previousSessionIds.add(watch.sessionId);
+    watch.previousAttemptIds = new Set((snap.attempts || []).map((a) => a.attempt_id));
+    state.pendingConnects.add(watch.configPath);
     try {
-      const latest = await ipc.getSnapshot();
-      if (latest) applySnapshot(latest);
+      await ipc.connectProfile(watch.configPath);
+      if (watch.canceled) {
+        await handleCancelAttempt(watch.configPath);
+        return;
+      }
+      try {
+        const latest = await ipc.getSnapshot();
+        if (latest && !watch.canceled) applySnapshot(latest);
+      } catch (err) {
+        if (!watch.canceled) showError(err);
+      }
     } catch (err) {
-      showError(err);
-    }
-    if (state.authWatch === watch) {
-      state.authWatch = null;
+      if (!watch.canceled && state.authWatches.get(watch.configPath) === watch) {
+        finishAuthWatch(watch);
+        showError(err);
+      }
+    } finally {
+      state.pendingConnects.delete(watch.configPath);
       render();
     }
   }
@@ -1970,8 +2073,12 @@ export function createAppController(rootDoc = document) {
     const snap = state.snapshot;
     if (!snap) return;
     const lang = getLang();
-    const prompts = snap.auth_prompts || [];
-    updateAuthWatch();
+    const prompts = (snap.auth_prompts || []).filter((p) => {
+      const session = (snap.sessions || []).find((s) => s.session_id === p.session_id);
+      return !state.dismissedAuthProfiles.has(findProfileForSession(session)?.path);
+    });
+    updateAuthWatches();
+    if (snap.freshness === "unverified") { syncOtpBusyUi(); return; }
     syncOtpBusyUi();
 
     // 1. Keyring Locked Save modal (K-13): driven by snapshot.pending_keyring_save (post-CONNECTED)
@@ -1992,13 +2099,16 @@ export function createAppController(rootDoc = document) {
     }
 
     // 2. OTP modal (bound to (session_id, round); NEVER filter out keyring_locked_read!)
-    const otpPrompt = prompts.find(
+    const otpCandidates = prompts.filter(
       (p) =>
         p.step === "otp" &&
         !isLegacyKeyringModalPrompt(p) &&
-        !state.dismissedPromptKeys.has(`otp:${p.session_id}:${p.round}`)
+        !state.dismissedPromptKeys.has(`otp:${p.session_id}:${p.round}`) &&
+        !watchForSession(p.session_id)
     );
-    if (state.authWatch?.step === "otp") {
+    const otpPrompt = otpCandidates.find((p) => p.session_id === state.otpState.binding?.sessionId)
+      || otpCandidates.find((p) => p === state.activeOtpPrompt) || otpCandidates[0];
+    if (otpWatch()) {
       // Giữ popup mở tới khi có kết quả.
     } else if (otpPrompt) {
       const binding = state.otpState.binding;
@@ -2037,7 +2147,7 @@ export function createAppController(rootDoc = document) {
         focusOtpInput();
       }
     } else if (dialogs.otp.isOpen()) {
-      dialogs.otp.close();
+      closeOtp();
     }
 
     // 3. Login, Typed, or Web Auth subview (NEVER filter out keyring_locked_read!)
@@ -2047,7 +2157,7 @@ export function createAppController(rootDoc = document) {
         !isLegacyKeyringModalPrompt(p) &&
         !state.dismissedPromptKeys.has(`${p.step}:${p.session_id}:${p.round}`)
     );
-    if (inlinePrompt && AUTH_AUTO_OPEN_SUBVIEWS.includes(state.subview)) {
+    if (inlinePrompt && !dialogs.otp.isOpen() && !loginWatch() && AUTH_AUTO_OPEN_SUBVIEWS.includes(state.subview)) {
       state.activeAuthSessionId = inlinePrompt.session_id;
       state.subview = "auth";
     } else if (state.subview === "auth") {
@@ -2057,7 +2167,7 @@ export function createAppController(rootDoc = document) {
           (p.step === "login" || p.step === "web" || p.step === "typed") &&
           !isLegacyKeyringModalPrompt(p)
       );
-      if (!stillActive && state.authWatch?.step !== "login") {
+      if (!stillActive && !loginWatch()) {
         clearSecretInputs();
         state.activeAuthSessionId = null;
         state.subview = null;
@@ -2068,6 +2178,8 @@ export function createAppController(rootDoc = document) {
   function openAuthForSession(sessionId) {
     const prompt = (state.snapshot?.auth_prompts || []).find((p) => p.session_id === sessionId);
     if (!prompt) return;
+    const session = (state.snapshot?.sessions || []).find((s) => s.session_id === sessionId);
+    state.dismissedAuthProfiles.delete(findProfileForSession(session)?.path);
     state.dismissedPromptKeys.delete(`${prompt.step}:${prompt.session_id}:${prompt.round}`);
     if (isLegacyKeyringModalPrompt(prompt)) {
       state.dismissedPromptKeys.delete(`keyring:${prompt.session_id}:${prompt.round}`);
@@ -2128,15 +2240,19 @@ export function createAppController(rootDoc = document) {
   function renderAuthView() {
     const snap = state.snapshot;
     const lang = getLang();
-    const checking = state.authWatch?.step === "login";
+    const watch = loginWatch();
+    const checking = Boolean(watch);
     for (const id of ["auth-username", "auth-password", "auth-remember"]) {
       if ($(id)) $(id).disabled = checking;
     }
     if (checking) {
-      setVisible($("auth-error-callout"), false);
-      $("auth-password-wrap")?.classList.remove("is-error");
-      setText($("btn-auth-submit"), t(lang, "authChecking"));
-      applyReadonlyButton($("btn-auth-submit"), true, lang);
+      const retry = watch.phase === "retry";
+      setVisible($("auth-error-callout"), Boolean(watch.errorCode));
+      if (watch.errorCode) setText($("auth-error-text"), t(lang, "authRejectedHint"));
+      $("auth-password-wrap")?.classList.toggle("is-error", Boolean(watch.errorCode));
+      setText($("btn-auth-submit"), t(lang, retry ? "retry" : "authChecking"));
+      applyReadonlyButton($("btn-auth-submit"), !retry || Boolean(snap.readonly) || snap.freshness === "unverified", lang);
+      if (watch.errorCode === "auth_rejected") setVisible($("btn-auth-use-saved"), false);
       applyReadonlyButton($("btn-auth-use-saved"), true, lang);
       return;
     }
@@ -2496,6 +2612,18 @@ export function createAppController(rootDoc = document) {
   }
 
   function applySnapshot(snapshot) {
+    if (snapshot.freshness === "unverified") {
+      snapshot = { ...snapshot, auth_prompts: state.snapshot?.auth_prompts || [] };
+    } else {
+      snapshot = { ...snapshot, auth_prompts: (snapshot.auth_prompts || []).flatMap((p) => {
+        const previous = state.promptRounds.get(p.session_id);
+        if (previous !== undefined && p.round < previous) {
+          return (state.snapshot?.auth_prompts || []).filter((old) => old.session_id === p.session_id && old.round === previous);
+        }
+        state.promptRounds.set(p.session_id, p.round);
+        return [p];
+      }) };
+    }
     const activeKeys = new Set((snapshot.auth_prompts || []).map(incompleteKey));
     for (const key of incompleteAuthKeys) { if (!activeKeys.has(key)) incompleteAuthKeys.delete(key); }
     state.snapshot = snapshot;
@@ -2518,6 +2646,7 @@ export function createAppController(rootDoc = document) {
   // ── Action Handlers ────────────────────────────────────────────────────
   async function handleConnect(configPath) {
     if (!configPath || state.pendingConnects.has(configPath)) return;
+    state.dismissedAuthProfiles.delete(configPath);
     state.pendingConnects.add(configPath);
     render();
     try {
@@ -2632,6 +2761,11 @@ export function createAppController(rootDoc = document) {
 
   async function handleLoginSubmit(event) {
     event.preventDefault();
+    const existing = loginWatch();
+    if (existing) {
+      if (existing.phase === "retry") await restartAfterRejection(existing);
+      return;
+    }
     const prompt = (state.snapshot?.auth_prompts || []).find(
       (p) => p.session_id === state.activeAuthSessionId && p.step === "login"
     );
@@ -2665,7 +2799,8 @@ export function createAppController(rootDoc = document) {
     }
     // Clear password input immediately before awaiting IPC (U-12)
     clearSecretInputs();
-    beginAuthWatch("login", prompt);
+    const watch = beginAuthWatch("login", prompt);
+    if (!watch) { state.inFlightAuthKey = null; return; }
     render();
 
     try {
@@ -2676,7 +2811,8 @@ export function createAppController(rootDoc = document) {
         remember,
       });
     } catch (err) {
-      stopAuthWatch();
+      if (watch?.canceled) return;
+      stopAuthWatch(watch);
       render();
       showError(err);
     } finally {
@@ -2688,7 +2824,7 @@ export function createAppController(rootDoc = document) {
     const prompt = (state.snapshot?.auth_prompts || []).find(
       (p) => p.session_id === state.activeAuthSessionId && p.step === "login"
     );
-    if (!prompt || !prompt.can_use_saved_unbound) return;
+    if (!prompt || !prompt.can_use_saved_unbound || loginWatch()) return;
 
     const flightKey = `saved:${prompt.session_id}:${prompt.round}`;
     if (state.inFlightAuthKey === flightKey) return;
@@ -2700,12 +2836,14 @@ export function createAppController(rootDoc = document) {
     const remember = remEl ? Boolean(remEl.checked) : Boolean(draft?.remember);
 
     clearSecretInputs();
-    beginAuthWatch("login", prompt);
+    const watch = beginAuthWatch("login", prompt);
+    if (!watch) { state.inFlightAuthKey = null; return; }
     render();
     try {
       await ipc.useSavedCredential(prompt.session_id, prompt.round, remember);
     } catch (err) {
-      stopAuthWatch();
+      if (watch?.canceled) return;
+      stopAuthWatch(watch);
       render();
       showError(err);
     } finally {
@@ -2762,6 +2900,11 @@ export function createAppController(rootDoc = document) {
   async function handleOtpSubmit(event) {
     state.otpCancelError = null;
     event.preventDefault();
+    const existing = otpWatch();
+    if (existing) {
+      if (existing.phase === "retry") await restartAfterRejection(existing);
+      return;
+    }
     const lang = getLang();
     if (!state.otpState.canSubmit()) {
       setOtpError(t(lang, "otpIncompleteHint"));
@@ -2791,7 +2934,8 @@ export function createAppController(rootDoc = document) {
     const fields = buildOtpSubmitFields(prompt, code);
     clearSecretInputs();
     setOtpError("");
-    beginAuthWatch("otp", { session_id: binding.sessionId, round: binding.round });
+    const watch = beginAuthWatch("otp", prompt);
+    if (!watch) { state.inFlightAuthKey = null; return; }
     syncOtpBusyUi();
 
     try {
@@ -2801,9 +2945,10 @@ export function createAppController(rootDoc = document) {
         fields,
         remember: false,
       });
-      if (!state.authWatch) render();
+      if (!otpWatch()) render();
     } catch (err) {
-      stopAuthWatch();
+      if (watch?.canceled) return;
+      stopAuthWatch(watch);
       render();
       if (dialogs.otp.isOpen()) {
         state.otpCancelError = err;
@@ -2854,12 +2999,12 @@ export function createAppController(rootDoc = document) {
       if (userMovedOn()) return;
       const readyProfile = (state.snapshot?.profiles || []).find((p) => p.path === configPath);
       if (readyProfile && !credentialsBusy(readyProfile)) {
-        if (dialogs.otp.isOpen()) dialogs.otp.close();
+        if (dialogs.otp.isOpen()) closeOtp();
         state.detailProfilePath = configPath;
         state.prevSubview = null;
         openEditCredentials();
       } else {
-        if (dialogs.otp.isOpen()) dialogs.otp.close();
+        if (dialogs.otp.isOpen()) closeOtp();
         showError({ code: "Unavailable", details: [] });
       }
     } catch (err) {
@@ -2968,6 +3113,7 @@ export function createAppController(rootDoc = document) {
     $(editOriginalUsername ? "edit-password" : "edit-username").focus();
   }
   function navigateBack() {
+    if (dialogs.otp.isOpen() && otpWatch()) { dismissOtp(); return; }
     if (state.subview === "sites") {
       if (state.sites?.busy) return;
       state.subview = state.sites?.origin || null;
@@ -2987,14 +3133,18 @@ export function createAppController(rootDoc = document) {
       return;
     }
     if (state.subview === "auth") {
+      const watch = loginWatch();
       const prompt = (state.snapshot?.auth_prompts || []).find(
         (p) => p.session_id === state.activeAuthSessionId
       );
       if (prompt) {
         state.dismissedPromptKeys.add(`${prompt.step}:${prompt.session_id}:${prompt.round}`);
       }
+      if (watch) state.dismissedPromptKeys.add(`${watch.step}:${watch.sessionId}:${watch.round}`);
       clearSecretInputs();
       state.subview = null;
+      state.activeAuthSessionId = null;
+      cancelAuthWatch(watch);
       render();
       return;
     }
@@ -3296,18 +3446,16 @@ export function createAppController(rootDoc = document) {
       const session = (state.snapshot?.sessions || []).find(
         (s) => s.session_id === state.activeAuthSessionId
       );
+      if (loginWatch()) {
+        navigateBack();
+        return;
+      }
       clearSecretInputs();
-      if (state.authWatch?.step === "login") {
-        stopAuthWatch();
-        if (session) handleDisconnect(session.session_id);
-      } else if (session?.config_path) {
-        const attempt = (state.snapshot?.attempts || []).find(
-          (a) => a.config_path === session.config_path
-        );
+      if (session?.config_path) {
+        const attempt = (state.snapshot?.attempts || []).find((a) => a.config_path === session.config_path);
+        if (prompt) state.dismissedPromptKeys.add(`${prompt.step}:${prompt.session_id}:${prompt.round}`);
+        state.subview = null;
         if (attempt) handleCancelAttempt(attempt.config_path);
-        else if (prompt) {
-          state.dismissedPromptKeys.add(`${prompt.step}:${prompt.session_id}:${prompt.round}`);
-        }
       }
       state.subview = null;
       render();
@@ -3381,14 +3529,8 @@ export function createAppController(rootDoc = document) {
     });
     $("otp-form")?.addEventListener("submit", handleOtpSubmit);
     $("btn-otp-edit-password")?.addEventListener("click", handleOtpChangeSavedPassword);
-    $("btn-otp-close")?.addEventListener("click", () => dialogs.otp.close());
-    $("btn-otp-cancel")?.addEventListener("click", () => {
-      const watch = state.authWatch?.step === "otp" ? state.authWatch : null;
-      const active = watch && (state.snapshot?.sessions || []).some((s) => s.session_id === watch.sessionId);
-      stopAuthWatch();
-      dialogs.otp.close();
-      if (active) handleDisconnect(watch.sessionId);
-    });
+    $("btn-otp-close")?.addEventListener("click", dismissOtp);
+    $("btn-otp-cancel")?.addEventListener("click", dismissOtp);
 
     // Keyring Locked Modal (K-13: post-CONNECTED pending_keyring_save + legacy fixture)
     $("btn-keyring-close")?.addEventListener("click", () => dialogs.keyring.close());

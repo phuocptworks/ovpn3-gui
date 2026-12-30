@@ -426,7 +426,7 @@ function createMiniNode(tag = "div") {
     close() {
       if (this.open) {
         this.open = false;
-        this.dispatchEvent({ type: "close", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } });
+        setTimeout(() => this.dispatchEvent({ type: "close", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } }), 0);
       }
     },
     focus() { this.focused = true; },
@@ -582,7 +582,7 @@ test("T-M3-FILTER-SWITCH: patchKeyedList preserves node identity and active inpu
 });
 
 // ── T-M3-DIALOG-ESC-IME ─────────────────────────────────────────────────
-test("T-M3-DIALOG-ESC-IME: <dialog> blocks Esc cancel while isComposing and restores focus to opener on close", () => {
+test("T-M3-DIALOG-ESC-IME: <dialog> blocks Esc cancel while isComposing and restores focus to opener on close", async () => {
   const dialogEl = createMiniNode("dialog");
   const openerBtn = createMiniNode("button");
   let composing = true;
@@ -621,6 +621,7 @@ test("T-M3-DIALOG-ESC-IME: <dialog> blocks Esc cancel while isComposing and rest
 
   ctrl.close();
   assert.equal(ctrl.isOpen(), false);
+  await new Promise((r) => setTimeout(r, 0));
   assert.equal(openerBtn.focused, true, "Focus must return to dialog opener on close");
 });
 
@@ -885,6 +886,9 @@ function createControllerHarness(extraIds = []) {
     "otp-username",
     "otp-error-msg",
     "otp-error-callout",
+    "btn-otp-close",
+    "btn-auth-cancel",
+    "btn-auth-back",
     "btn-otp-cancel",
     "btn-otp-confirm",
     "keyring-profile-name",
@@ -2652,15 +2656,20 @@ function authWatchHarness() {
       return () => {};
     },
   });
-  const { byId, ctrl } = createControllerHarness();
-  const profile = { path: "/c/1", name: "vpn-office", usable: true, saved: true, remember: true, username: "phuoc", last_error_code: null };
+  const { byId, mockDoc, ctrl } = createControllerHarness();
+  const profile = { path: "/c/1", name: "vpn-office", usable: true, saved: true, can_auto_fill: false, remember: true, username: "phuoc", last_error_code: null };
   const session = (id, phase) => ({ session_id: id, config_path: "/c/1", config_name: "vpn-office", phase, is_external: false, can_stop: true });
   const otp = (id, extra = {}) => ({ session_id: id, round: 1, step: "otp", slots: [{ name: "static_challenge", label: "OTP", purpose: "ChallengeStatic", echo: true, secret: false }], error_code: null, ...extra });
   const login = (id, extra = {}) => ({ session_id: id, round: 0, step: "login", slots: [{ name: "username", label: "U", purpose: "VpnCredentials", echo: true, secret: false }, { name: "password", label: "P", purpose: "VpnCredentials", echo: false, secret: true }], error_code: null, can_use_saved_unbound: false, keyring_locked_read: false, username: "phuoc", ...extra });
   const snap = (sessions, prompts, extra = {}) =>
-    baseSnapshot({ freshness: "verified", profiles: [{ ...profile, ...extra }], sessions, auth_prompts: prompts });
+    baseSnapshot({ freshness: "verified", profiles: [{ ...profile, ...extra }], sessions, auth_prompts: prompts,
+      attempts: sessions.filter((s) => ["waiting", "connecting"].includes(s.phase)).map((s) => ({
+        attempt_id: [...s.session_id].reduce((id, c) => id * 31 + c.charCodeAt(0), 0),
+        config_path: s.config_path, session_id: s.session_id, phase: "connecting",
+      })),
+    });
   const tick = () => new Promise((r) => setTimeout(r, 0));
-  return { calls, byId, ctrl, session, otp, login, snap, tick, setLatest: (s) => { latest = s; } };
+  return { calls, byId, mockDoc, ctrl, session, otp, login, snap, tick, setLatest: (s) => { latest = s; } };
 }
 const hidden = (el) => el.classList.contains("hidden");
 const connects = (calls) => calls.filter((c) => c.cmd === "connect_profile").length;
@@ -2761,4 +2770,354 @@ test("Wrong password: login form stays open and shows the error on the new sessi
   assert.equal(h.ctrl.state.activeAuthSessionId, "/s/2");
   assert.equal(h.byId.get("btn-auth-submit").disabled, false);
   assert.equal(h.byId.get("auth-error-text").textContent, t("vi", "authRejectedHint"));
+});
+
+// ── T-009: watch theo profile, restart có chủ đích và dialog close bất đồng bộ ──
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+const submitEvent = () => ({ preventDefault() {} });
+const rejectedOtp = { last_error_code: "auth_rejected_otp" };
+function dismissWatch(h, step, route) {
+  if (route === "back") h.ctrl.navigateBack();
+  else if (route === "escape" && step === "otp") {
+    const dialog = h.byId.get("dialog-otp");
+    const event = { type: "cancel", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    dialog.dispatchEvent(event);
+    if (!event.defaultPrevented) dialog.close();
+  } else if (route === "escape") {
+    h.mockDoc.dispatchEvent({ type: "keydown", key: "Escape", preventDefault() {} });
+  } else h.byId.get(`btn-${step === "otp" ? "otp" : "auth"}-${route}`).dispatchEvent({ type: "click" });
+}
+async function submitWatched(h, step, { purpose = "ChallengeStatic", round = 3, autofill = false } = {}) {
+  const prompt = step === "otp"
+    ? h.otp("/s/1", { round, slots: [{ name: "challenge", purpose, echo: true, secret: false }] })
+    : h.login("/s/1", { round });
+  h.ctrl.applySnapshot(h.snap([h.session("/s/1", "waiting")], [prompt], { can_auto_fill: autofill }));
+  if (step === "otp") {
+    h.ctrl.state.otpState.handlePaste("001234", 0);
+    return h.ctrl.handleOtpSubmit(submitEvent());
+  }
+  h.byId.get("auth-username").value = "phuoc";
+  h.byId.get("auth-password").value = "test-only-password";
+  return h.ctrl.handleLoginSubmit(submitEvent());
+}
+
+for (const purpose of ["ChallengeDynamic", "AuthPending"]) {
+  test(`T-009: ${purpose} có mật khẩu lưu không gửi credentials trước nút Thử lại`, async () => {
+    const h = authWatchHarness();
+    let credentialSends = 0;
+    setIpcAdapter({ async invoke(cmd, args) {
+      h.calls.push({ cmd, args });
+      // Đường connect bình thường có thể tự điền và liên hệ máy chủ để lấy dynamic challenge.
+      if (cmd === "connect_profile") credentialSends++;
+      return null;
+    } });
+    await submitWatched(h, "otp", { purpose, autofill: true });
+    h.ctrl.applySnapshot(h.snap([], [], { ...rejectedOtp, can_auto_fill: true }));
+    await h.tick();
+    assert.equal(credentialSends, 0);
+    assert.equal(h.byId.get("btn-otp-confirm").textContent, t("vi", "retry"));
+    assert.equal(h.byId.get("btn-otp-confirm").disabled, false);
+    assert.equal(h.byId.get("otp-flex-input").disabled, true);
+    assert.equal(hidden(h.byId.get("otp-error-callout")), false);
+    assert.equal(h.ctrl.state.otpState.getValue(), "");
+    await h.ctrl.handleOtpSubmit(submitEvent());
+    assert.equal(credentialSends, 1);
+    await h.ctrl.handleOtpSubmit(submitEvent());
+    assert.equal(credentialSends, 1, "một click chỉ mở một phiên");
+    assert.equal(h.calls.filter((c) => c.cmd === "submit_auth").length, 1);
+  });
+}
+
+test("T-009: login có auto-fill giữ lỗi và đợi click; chỉ can_auto_fill=false mới tự restart", async () => {
+  const h = authWatchHarness();
+  await submitWatched(h, "login", { autofill: true });
+  h.ctrl.applySnapshot(h.snap([], [], { last_error_code: "auth_rejected", can_auto_fill: true }));
+  await h.tick();
+  assert.equal(connects(h.calls), 0);
+  assert.equal(h.ctrl.state.subview, "auth");
+  assert.equal(h.byId.get("auth-password").disabled, true);
+  assert.equal(h.byId.get("btn-auth-submit").disabled, false);
+  assert.equal(h.byId.get("btn-auth-submit").textContent, t("vi", "retry"));
+  assert.equal(hidden(h.byId.get("auth-error-callout")), false);
+  await h.ctrl.handleLoginSubmit(submitEvent());
+  await h.ctrl.handleLoginSubmit(submitEvent());
+  assert.equal(connects(h.calls), 1);
+});
+
+for (const step of ["otp", "login"]) {
+  const routes = step === "otp" ? ["cancel", "close", "escape", "back"] : ["cancel", "back", "escape"];
+  for (const route of routes) {
+    test(`T-009: ${step} ${route} hủy khi checking và khi connect đang chạy`, async () => {
+      for (const restarting of [false, true]) {
+        const h = authWatchHarness();
+        await submitWatched(h, step);
+        const gate = deferred();
+        let entered = false;
+        if (restarting) {
+          setIpcAdapter({ async invoke(cmd, args) {
+            h.calls.push({ cmd, args });
+            if (cmd === "connect_profile") { entered = true; await gate.promise; }
+            return null;
+          } });
+          h.ctrl.applySnapshot(h.snap([], [], step === "otp" ? rejectedOtp : { last_error_code: "auth_rejected", can_auto_fill: false }));
+          await h.tick();
+          assert.equal(entered, true);
+        } else h.ctrl.applySnapshot(h.snap([h.session("/s/1", "connecting")], []));
+        dismissWatch(h, step, route);
+        await h.tick();
+        assert.ok(h.calls.some((c) => c.cmd === (restarting ? "cancel_attempt" : "disconnect_session")));
+        gate.resolve();
+        await h.tick();
+        h.ctrl.applySnapshot(h.snap([], [], rejectedOtp));
+        await h.tick();
+        assert.equal(connects(h.calls), restarting ? 1 : 0);
+        assert.equal(h.byId.get("dialog-otp").open, false);
+        assert.notEqual(h.ctrl.state.subview, "auth");
+      }
+    });
+  }
+}
+
+test("T-009: close bất đồng bộ không mở lại prompt cũ hoặc xóa binding vừa mở", async () => {
+  const h = authWatchHarness();
+  await submitWatched(h, "otp");
+  // Prompt cũ vẫn trong snapshot khi disconnect render đồng bộ.
+  h.byId.get("btn-otp-cancel").dispatchEvent({ type: "click" });
+  assert.equal(h.byId.get("dialog-otp").open, false);
+  const newer = h.snap([{ ...h.session("/s/2", "waiting"), config_path: "/c/2" }], [h.otp("/s/2")]);
+  newer.profiles.push({ ...newer.profiles[0], path: "/c/2", name: "vpn-two" });
+  h.ctrl.applySnapshot(newer);
+  const binding = h.ctrl.state.otpState.binding;
+  assert.equal(binding.sessionId, "/s/2");
+  await h.tick();
+  assert.equal(h.byId.get("dialog-otp").open, true);
+  assert.equal(h.ctrl.state.otpState.binding, binding);
+  h.ctrl.state.otpState.handlePaste("001234", 0);
+  await h.ctrl.handleOtpSubmit(submitEvent());
+  assert.equal(h.calls.filter((c) => c.cmd === "submit_auth").length, 2);
+});
+
+test("T-009: watch login B sống qua OTP A và lỗi B theo sau popup A", async () => {
+  const h = authWatchHarness();
+  const profileB = { path: "/c/b", name: "vpn-b", usable: true, saved: false, can_auto_fill: false };
+  const sessionB = (phase) => ({ ...h.session("/s/b", phase), config_path: "/c/b", config_name: "vpn-b" });
+  const multi = (sessions, prompts, bad = false) => ({
+    ...h.snap(sessions, prompts),
+    profiles: [...h.snap([], []).profiles, { ...profileB, last_error_code: bad ? "auth_rejected" : null }],
+  });
+  h.ctrl.applySnapshot(multi([sessionB("waiting")], [h.login("/s/b")]));
+  h.byId.get("auth-username").value = "user-b";
+  h.byId.get("auth-password").value = "test-password-b";
+  await h.ctrl.handleLoginSubmit(submitEvent());
+  h.ctrl.applySnapshot(multi([sessionB("connecting"), h.session("/s/1", "waiting")], [h.otp("/s/1")]));
+  h.ctrl.state.otpState.handlePaste("001234", 0);
+  await h.ctrl.handleOtpSubmit(submitEvent());
+  const nextB = { ...sessionB("waiting"), session_id: "/s/b2" };
+  const ready = multi([h.session("/s/1", "connecting"), nextB], [h.login("/s/b2", { error_code: "auth_rejected" })], true);
+  h.setLatest(ready);
+  h.ctrl.applySnapshot(multi([h.session("/s/1", "connecting")], [], true));
+  await h.tick();
+  assert.equal(connects(h.calls), 1, "kết quả B không bị A ghi đè");
+  assert.equal(h.calls.find((c) => c.cmd === "connect_profile").args.configPath, "/c/b");
+  assert.equal(h.byId.get("dialog-otp").open, true);
+  h.ctrl.applySnapshot(multi([h.session("/s/1", "connected"), nextB], ready.auth_prompts, true));
+  await h.tick();
+  assert.equal(h.byId.get("dialog-otp").open, false);
+  assert.equal(h.ctrl.state.subview, "auth");
+  assert.equal(h.ctrl.state.activeAuthSessionId, "/s/b2");
+  assert.equal(hidden(h.byId.get("auth-error-callout")), false);
+});
+
+for (const freshness of ["verified", "unverified"]) {
+  test(`T-009: round cũ ${freshness} không kết thúc watch hoặc bind lùi`, async () => {
+    const h = authWatchHarness();
+    await submitWatched(h, "otp", { round: 3 });
+    h.ctrl.applySnapshot({ ...h.snap([h.session("/s/1", "waiting")], [h.otp("/s/1", { round: 1 })]), freshness });
+    assert.equal(h.ctrl.state.otpState.binding.round, 3);
+    assert.equal(h.byId.get("btn-otp-confirm").textContent, t("vi", "authChecking"));
+    h.setLatest(h.snap([h.session("/s/2", "waiting")], [h.otp("/s/2", { error_code: "auth_rejected_otp" })], rejectedOtp));
+    h.ctrl.applySnapshot(h.snap([], [], rejectedOtp));
+    await h.tick();
+    assert.equal(connects(h.calls), 1);
+    assert.equal(h.ctrl.state.otpState.binding.sessionId, "/s/2");
+  });
+}
+
+test("T-009: unverified round cao, connected và disappearance đều không kết thúc watch", async () => {
+  for (const end of ["prompt", "connected", "gone"]) {
+    const h = authWatchHarness();
+    await submitWatched(h, "otp");
+    h.ctrl.applySnapshot({ ...h.snap(end === "gone" ? [] : [h.session("/s/1", end === "connected" ? "connected" : "waiting")], end === "prompt" ? [h.otp("/s/1", { round: 4 })] : [], rejectedOtp), freshness: "unverified" });
+    assert.equal(h.ctrl.state.otpState.binding.round, 3);
+    assert.equal(h.byId.get("btn-otp-confirm").textContent, t("vi", "authChecking"));
+    assert.equal(connects(h.calls), 0);
+  }
+});
+
+for (const step of ["otp", "login"]) {
+  test(`T-009: ${step} giữ watch qua connect và snapshot chưa có prompt`, async () => {
+    const h = authWatchHarness();
+    await submitWatched(h, step);
+    const bad = step === "otp" ? rejectedOtp : { last_error_code: "auth_rejected", can_auto_fill: false };
+    // Một snapshot ngay sau connect còn chưa thấy phiên mới.
+    h.setLatest(h.snap([], [], bad));
+    h.ctrl.applySnapshot(h.snap([], [], bad));
+    await h.tick();
+    assert.equal(step === "otp" ? h.byId.get("dialog-otp").open : h.ctrl.state.subview === "auth", true);
+    assert.equal(h.byId.get(step === "otp" ? "btn-otp-confirm" : "btn-auth-submit").textContent, t("vi", "authChecking"));
+    h.ctrl.applySnapshot(h.snap([h.session("/s/2", "connecting")], [], bad));
+    await h.tick();
+    assert.equal(step === "otp" ? h.byId.get("dialog-otp").open : h.ctrl.state.subview === "auth", true);
+    const prompt = step === "otp" ? h.otp("/s/2", { error_code: "auth_rejected_otp" }) : h.login("/s/2", { error_code: "auth_rejected" });
+    h.ctrl.applySnapshot(h.snap([h.session("/s/2", "waiting")], [prompt], bad));
+    assert.equal(h.byId.get(step === "otp" ? "btn-otp-confirm" : "btn-auth-submit").disabled, false);
+    assert.equal(connects(h.calls), 1);
+  });
+}
+
+for (const guard of ["readonly", "unverified", "cancel"]) {
+  test(`T-009: kiểm lại ${guard} sau microtask trước connect_profile`, async () => {
+    const h = authWatchHarness();
+    await submitWatched(h, "otp");
+    h.ctrl.applySnapshot(h.snap([], [], rejectedOtp));
+    if (guard === "cancel") h.byId.get("btn-otp-cancel").dispatchEvent({ type: "click" });
+    else h.ctrl.applySnapshot({ ...h.snap([], [], rejectedOtp), readonly: guard === "readonly", freshness: guard === "unverified" ? "unverified" : "verified" });
+    await h.tick();
+    assert.equal(connects(h.calls), 0);
+  });
+}
+
+test("T-009: hủy trong get_snapshot hoặc submit IPC không tự mở prompt tới trễ", async () => {
+  for (const during of ["submit", "snapshot"]) {
+    const h = authWatchHarness();
+    const gate = deferred();
+    if (during === "submit") {
+      setIpcAdapter({ async invoke(cmd, args) {
+        h.calls.push({ cmd, args });
+        if (cmd === "submit_auth") await gate.promise;
+        return null;
+      } });
+    }
+    const submitted = submitWatched(h, "otp");
+    if (during === "submit") await Promise.resolve();
+    else {
+      await submitted;
+      setIpcAdapter({ async invoke(cmd, args) {
+        h.calls.push({ cmd, args });
+        if (cmd === "get_snapshot") return gate.promise;
+        return null;
+      } });
+      h.ctrl.applySnapshot(h.snap([], [], rejectedOtp));
+      await h.tick();
+      assert.ok(h.calls.some((c) => c.cmd === "get_snapshot"));
+    }
+    dismissWatch(h, "otp", "close");
+    const late = h.snap([h.session("/s/2", "waiting")], [h.otp("/s/2")], rejectedOtp);
+    gate.resolve(late);
+    await submitted;
+    await h.tick();
+    h.ctrl.applySnapshot(late);
+    assert.equal(h.byId.get("dialog-otp").open, false);
+  }
+});
+
+test("T-009: chỉ round cao hơn trong cùng session được nhận, session lạ phải đợi", async () => {
+  const h = authWatchHarness();
+  await submitWatched(h, "otp", { round: 3 });
+  h.ctrl.applySnapshot(h.snap([h.session("/s/1", "connecting"), h.session("/s/foreign", "waiting")], [h.otp("/s/foreign", { round: 5 })]));
+  assert.equal(h.ctrl.state.otpState.binding.sessionId, "/s/1");
+  assert.equal(h.byId.get("btn-otp-confirm").disabled, true);
+  h.ctrl.applySnapshot(h.snap([h.session("/s/1", "waiting")], [h.otp("/s/1", { round: 4 })]));
+  assert.equal(h.ctrl.state.otpState.binding.round, 4);
+  assert.equal(h.byId.get("btn-otp-confirm").disabled, false);
+  assert.equal(connects(h.calls), 0);
+});
+
+test("T-009: restart giữ đúng phiên mới tới connected, failure hoặc disappearance", async () => {
+  for (const end of ["connected", "failed", "gone"]) {
+    const h = authWatchHarness();
+    await submitWatched(h, "otp");
+    h.setLatest(h.snap([h.session("/s/2", "connecting")], [], rejectedOtp));
+    h.ctrl.applySnapshot(h.snap([], [], rejectedOtp));
+    await h.tick();
+    assert.equal(h.byId.get("dialog-otp").open, true);
+    h.ctrl.applySnapshot(h.snap(end === "gone" ? [] : [h.session("/s/2", end)], [], { last_error_code: end === "connected" ? null : "connect_failed" }));
+    await h.tick();
+    assert.equal(h.byId.get("dialog-otp").open, false);
+    assert.equal(connects(h.calls), 1);
+  }
+});
+
+test("T-009: lỗi đọc snapshot sau connect không xóa watch", async () => {
+  const h = authWatchHarness();
+  await submitWatched(h, "otp");
+  setIpcAdapter({ async invoke(cmd, args) {
+    h.calls.push({ cmd, args });
+    if (cmd === "get_snapshot") throw { code: "Unavailable", details: [] };
+    return null;
+  } });
+  h.ctrl.applySnapshot(h.snap([], [], rejectedOtp));
+  await h.tick();
+  assert.equal(h.byId.get("dialog-otp").open, true);
+  assert.equal(h.byId.get("btn-otp-confirm").textContent, t("vi", "authChecking"));
+  h.ctrl.applySnapshot(h.snap([h.session("/s/2", "waiting")], [h.otp("/s/2", { error_code: "auth_rejected_otp" })], rejectedOtp));
+  assert.equal(h.ctrl.state.otpState.binding.sessionId, "/s/2");
+  assert.equal(connects(h.calls), 1);
+});
+
+test("T-009: restart chỉ nhận prompt của session thuộc attempt mới", async () => {
+  const h = authWatchHarness();
+  await submitWatched(h, "otp");
+  h.ctrl.applySnapshot(h.snap([], [], rejectedOtp));
+  await h.tick();
+  const pending = h.snap([h.session("/s/foreign", "waiting")], [h.otp("/s/foreign")], rejectedOtp);
+  pending.attempts = [{ attempt_id: 900, config_path: "/c/1", session_id: null, phase: "connecting" }];
+  h.ctrl.applySnapshot(pending);
+  assert.equal(h.ctrl.state.otpState.binding.sessionId, "/s/1");
+  assert.equal(h.byId.get("btn-otp-confirm").disabled, true);
+  const ready = h.snap([h.session("/s/2", "waiting"), ...pending.sessions], [h.otp("/s/foreign"), h.otp("/s/2")], rejectedOtp);
+  ready.attempts = [{ ...pending.attempts[0], session_id: "/s/2" }];
+  h.ctrl.applySnapshot(ready);
+  assert.equal(h.ctrl.state.otpState.binding.sessionId, "/s/2");
+  assert.equal(h.byId.get("btn-otp-confirm").disabled, false);
+});
+
+test("T-009: round cũ sau prompt mới không đóng popup hoặc xóa mã đang nhập", async () => {
+  const h = authWatchHarness();
+  await submitWatched(h, "otp", { round: 3 });
+  h.ctrl.applySnapshot(h.snap([h.session("/s/1", "waiting")], [h.otp("/s/1", { round: 4 })]));
+  h.ctrl.state.otpState.handlePaste("001234", 0);
+  h.ctrl.applySnapshot(h.snap([h.session("/s/1", "waiting")], [h.otp("/s/1", { round: 1 })]));
+  assert.equal(h.byId.get("dialog-otp").open, true);
+  assert.equal(h.ctrl.state.otpState.binding.round, 4);
+  assert.equal(h.ctrl.state.otpState.getValue(), "001234");
+});
+
+test("T-009: không tạo được phiên mới thì popup đóng, không chờ mãi", async () => {
+  const h = authWatchHarness();
+  h.ctrl.applySnapshot(h.snap([h.session("/s/1", "waiting")], [h.otp("/s/1")]));
+  h.ctrl.state.otpState.handlePaste("111111", 0);
+  await h.ctrl.handleOtpSubmit({ preventDefault() {} });
+  h.setLatest(h.snap([], [], { last_error_code: "connect_failed" }));
+  h.ctrl.applySnapshot(h.snap([], [], { last_error_code: "auth_rejected_otp" }));
+  await h.tick();
+  await h.tick();
+  assert.equal(connects(h.calls), 1);
+  assert.equal(h.byId.get("dialog-otp").open, false);
+  assert.equal(h.ctrl.state.authWatches.size, 0);
+});
+
+test("T-009: kết nối lại từ Trang cần VPN mở được form sau lần hủy trước", async () => {
+  const h = authWatchHarness();
+  h.ctrl.applySnapshot(h.snap([], []));
+  h.ctrl.state.dismissedAuthProfiles.add("/c/1");
+  h.ctrl.state.detailProfilePath = "/c/1";
+  await h.ctrl.reconnectSites();
+  h.ctrl.applySnapshot(h.snap([h.session("/s/9", "waiting")], [h.otp("/s/9")]));
+  assert.equal(h.byId.get("dialog-otp").open, true);
 });

@@ -35,9 +35,15 @@ Màn Quản lý profile và Chi tiết lấy nhãn từ `sessionStatusKey(sessio
 
 ### Báo sai OTP hoặc mật khẩu ngay trong form
 
-Bấm gửi xong, popup OTP và form đăng nhập ở nguyên với nhãn "Đang kiểm tra…" (`state.authWatch` trong `ui/js/app.js`). Máy chủ từ chối thì phiên cũ bị dọn, app tự mở phiên mới đúng một lần cho mỗi lần gửi, và báo lỗi bằng khung đỏ trong chính form đó. Với OTP kiểu static challenge, phiên mới chỉ liên hệ máy chủ sau khi có mã mới. Bấm Hủy lúc đang kiểm tra thì ngắt phiên và không mở lại. Lỗi không thuộc xác thực thì popup đóng, lý do hiện ở danh sách như trước.
+Bấm gửi xong, popup OTP và form đăng nhập ở nguyên với nhãn "Đang kiểm tra…". `state.authWatches` trong `ui/js/app.js` giữ một lượt theo dõi cho mỗi path profile, qua ba trạng thái `checking`, `retry`, `restarting`; gửi VPN A không làm mất kết quả VPN B. Máy chủ từ chối thì khung đỏ hiện ngay trong form, mã/mật khẩu vừa nhập đã được xóa.
 
-Sai OTP 2 lần liên tiếp vẫn đánh dấu `saved_suspect` và ngừng tự điền, vì máy chủ không cho biết sai mã hay sai mật khẩu. Form đăng nhập khi đó có nút "Dùng mật khẩu đã lưu"; app chỉ đọc Keyring khi người dùng bấm. Điều kiện nằm ở `can_offer_saved()` trong `src/service.rs`: bản ghi còn lưu, chưa bị thu hồi, và gắn đúng path cùng timestamp của profile. Trường DTO giữ tên `can_use_saved_unbound`.
+App chỉ tự chuẩn bị phiên mới khi OTP vừa bị từ chối thuộc `ChallengeStatic`, hoặc form vừa gửi là login và profile có `can_auto_fill=false`. Với static challenge, ô OTP mới được bật và lấy focus để nhập mã khác ngay; phiên mới chưa liên hệ máy chủ trước lần gửi tiếp. Trường hợp còn lại (gồm dynamic challenge có mật khẩu lưu), ô nhập giữ vô hiệu hóa và nút chính đổi thành "Thử lại". Chỉ bấm nút đó mới gọi `connect_profile`, có thể tự điền credentials để lấy challenge mới. Mỗi lần gửi/bấm thử lại chỉ mở tối đa một phiên.
+
+Watch giữ qua lúc IPC connect hoàn tất và snapshot chưa có prompt. Phiên retry được gắn theo attempt mới của đúng profile và session của attempt đó; chỉ chuyển form khi prompt đã xác minh xuất hiện, hoặc kết thúc khi phiên kết nối, lỗi hay biến mất. Trong cùng session, chỉ round cao hơn mới là prompt tiếp theo; snapshot `unverified` không kết thúc watch hoặc đổi binding. App kiểm lại readonly, freshness và trạng thái hủy ngay trước IPC connect. Popup A được ưu tiên tới khi xong; form lỗi B chờ sau popup đó.
+
+Trong lúc kiểm tra hoặc restart, Hủy, X, Escape và Back cùng kết thúc watch, ngắt session hoặc hủy attempt tương ứng; prompt tới trễ không tự mở lại. Khi chưa gửi, X/Escape/Back vẫn chỉ rời form như trước. Binding bị dismiss được ghi trước khi đóng popup hoặc render; callback `close` bất đồng bộ chỉ xử lý binding của lần đóng đó.
+
+Sai OTP hai lần liên tiếp vẫn đánh dấu `saved_suspect` và ngừng tự điền, vì máy chủ không cho biết sai mã hay sai mật khẩu. Form đăng nhập khi đó có nút "Dùng mật khẩu đã lưu"; app chỉ đọc Keyring khi người dùng bấm. `can_offer_saved()` và `use_saved_credential()` trong `src/service.rs` cùng kiểm bản ghi còn lưu, chưa thu hồi, đúng path và timestamp. Nếu lần từ chối gần nhất là `auth_rejected` không có OTP, mật khẩu đã bị từ chối trực tiếp: bản ghi đã gắn profile không được hiện nút hay dùng lại qua API. Bản ghi legacy chưa gắn profile giữ hành vi cũ. Trường DTO vẫn tên `can_use_saved_unbound`.
 
 ### Nhãn số lượng trong giao diện
 

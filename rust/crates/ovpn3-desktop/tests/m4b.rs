@@ -2860,10 +2860,25 @@ async fn replay(saved: bool, mode: &str) {
             })
             .unwrap();
     }
+    let retry_slots = mock_state.lock().unwrap().slots.clone();
     Box::pin(service.connect_profile(CFG_PATH)).await.unwrap();
     let prompt = service.get_snapshot().await.unwrap().auth_prompts[0].clone();
-    if mode == "rejected" {
-        let original_slots = mock_state.lock().unwrap().slots.clone();
+    if mode == "rejected" || mode == "rejected_saved" || mode == "legacy_rejected" {
+        if mode == "legacy_rejected" {
+            service
+                .submit_auth(
+                    SESS_PATH,
+                    prompt.round,
+                    std::collections::BTreeMap::from([
+                        ("username".into(), "alice".into()),
+                        ("password".into(), "mock-secret".into()),
+                    ]),
+                    true,
+                )
+                .await
+                .unwrap();
+        }
+        let original_slots = retry_slots;
         {
             let mut mock = mock_state.lock().unwrap();
             mock.slots.clear();
@@ -2887,6 +2902,36 @@ async fn replay(saved: bool, mode: &str) {
         let prompt = service.get_snapshot().await.unwrap().auth_prompts[0].clone();
         assert_eq!(prompt.username.as_deref(), Some("alice"));
         assert_eq!(prompt.error_code.as_deref(), Some("auth_rejected"));
+        if mode == "rejected_saved" || mode == "legacy_rejected" {
+            let allowed = mode == "legacy_rejected";
+            assert_eq!(prompt.can_use_saved_unbound, allowed);
+            let provided = mock_state.lock().unwrap().provided;
+            let reads = {
+                let state = service.state.lock().await;
+                let Backend::Live(live) = &state.backend else {
+                    panic!()
+                };
+                live.keyring.mock.secret_reads
+            };
+            let result = service
+                .use_saved_credential(SESS_PATH, prompt.round, true)
+                .await;
+            if allowed {
+                result.unwrap();
+                assert!(mock_state.lock().unwrap().provided > provided);
+            } else {
+                assert_eq!(
+                    result.unwrap_err().code,
+                    ovpn3_desktop::dto::ErrorCode::HandleRevoked
+                );
+                assert_eq!(mock_state.lock().unwrap().provided, provided);
+                let state = service.state.lock().await;
+                let Backend::Live(live) = &state.backend else {
+                    panic!()
+                };
+                assert_eq!(live.keyring.mock.secret_reads, reads);
+            }
+        }
         return;
     }
     if mode == "cancel" {
@@ -3744,4 +3789,14 @@ async fn review_idle_verified() {
 #[tokio::test(flavor = "multi_thread")]
 async fn review_connect_timeout() {
     replay(false, "review_connect_timeout").await;
+}
+
+#[tokio::test]
+async fn rejected_bound_password_is_not_offered_or_read_again() {
+    replay(true, "rejected_saved").await;
+}
+
+#[tokio::test]
+async fn rejected_legacy_password_still_allows_explicit_reuse() {
+    replay(true, "legacy_rejected").await;
 }
